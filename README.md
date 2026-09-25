@@ -63,6 +63,7 @@ pip install -r requirements.txt
 ```
 
 ### Dependencies
+
 - Python 3.10+
 - `ezdxf` (DXF creation and manipulation)
 - `pandas` (P&ID reconciliation and tabular data)
@@ -75,28 +76,35 @@ pip install -r requirements.txt
 ## Quick Start & CLI Usage
 
 ### 1. Single Drawing Conversion
+
 Convert an AutoPLANT DWG model to Plant 3D:
+
 ```bash
 python main.py --input test.dwg --output ./output/
 ```
 
 ### 2. Single Drawing with Spec Mapping & P&ID Verification
+
 ```bash
 python main.py --input test.dwg --output ./output/ --config ap2p3d_config.json --pid test_pid_line_list.csv
 ```
 
 ### 3. Batch Directory Conversion
+
 Convert all AutoPLANT DWGs in a directory:
+
 ```bash
 python main.py --batch-dir ./models/ --output ./batch_output/ --pid master_line_list.csv
 ```
 
 ### 4. Analysis Mode (Inspect without converting)
+
 ```bash
 python main.py --input test.dwg --analyze
 ```
 
 ### 5. Generate Configuration Template
+
 ```bash
 python main.py --generate-config my_custom_config.json
 ```
@@ -105,33 +113,61 @@ python main.py --generate-config my_custom_config.json
 
 ## Importing Deliverables into AutoCAD Plant 3D
 
-### Method 1: Native PCF Import (Recommended)
+> [!IMPORTANT]
+> **Why `PLANTPCFTOPIPE` is required for Plant 3D Properties:**  
+> AutoCAD Plant 3D uses proprietary ObjectARX C++ entities (`AcPpDbPipe`, `AcPpDbElbow`, `AcPpDbValve`) tied to the project database via internal `PnPId` keys.  
+> Simply copying a converted DWG or DXF into the Project Manager only brings in **dumb AutoCAD blocks and meshes** — they will **NOT** display Plant 3D properties (such as `LineNumberTag`, `PipingSpec`, `NominalDiameter`), will not appear in the Plant 3D Data Manager, and cannot generate isometric drawings.  
+> **Method 1 (`PLANTPCFTOPIPE`) is the ONLY Autodesk-supported method to generate true, intelligent Plant 3D piping assets with full properties.**
+
+### Method 1: Native Intelligent Piping Reconstruction via PCF (Recommended)
+
+This creates **live, fully intelligent AutoCAD Plant 3D components** with parametric routing grips, dynamic ports, and all properties populated in the Plant 3D Properties palette:
+
 1. Open your project in AutoCAD Plant 3D.
-2. In the command line, type:
+2. In the **Project Manager** tree, expand **Plant 3D Drawings** and open (or create) a target drawing.
+3. In the AutoCAD command line, type:
    ```text
    PLANTPCFTOPIPE
    ```
-3. Select the generated `.pcf` file (e.g. `test.pcf`).
-4. Select your project piping specification (or allow the mapped spec from the PCF).
-5. Plant 3D will automatically reconstruct the complete 3D piping network with native Plant 3D parts, ports, and connections.
+   *(Or click **PCF to Pipe** on the **Home** tab ribbon $\rightarrow$ **Part Insertion** panel).*
+4. Select the generated `.pcf` file (e.g. `test.pcf` or `Unit100_Piping.pcf`).
+5. In the **PCF-to-Pipe** dialog:
+   - Check the pipeline(s) you wish to build.
+   - Confirm or select your project's matching **Piping Specification** (e.g. `CS150` or `CS150_Metric`).
+6. Click **Create** / **Build Pipe Run**.
+7. Plant 3D automatically places true `AcPpDb` piping entities with full properties (`LineNumberTag`, `PipingSpec`, `NominalDiameter`, `Description`, `Weight`, etc.) in the Plant 3D Properties palette and Data Manager.
 
-### Method 2: DXF 3D Mesh Reference
-1. In Plant 3D or AutoCAD, open or insert the generated `.dxf` file (e.g. `test.dxf`).
-2. The model contains full 3D solid meshes and centerlines on standard layers (`P3D-Pipe`, `P3D-Fitting`, `P3D-Valve`, `P3D-Support`).
+### Method 2: DXF 3D Mesh Reference (Visual & Coordination Only)
 
-### Method 3: SQLite Database Integration
-- The generated `.db` file conforms to Plant 3D project schemas and can be imported or queried for bills of materials and asset tracking.
+Use this method when you only need a 3D visual reference, clash detection in Navisworks, or coordination background:
+
+1. In your Plant 3D drawing, type `DXFIN` (or use `INSERT` / `XREF`).
+2. Select the generated `.dxf` file (e.g. `test.dxf`).
+3. The components will appear as 3D solid meshes and centerlines on standard layers (`P3D-Pipe`, `P3D-Pipe-Ctr`, `P3D-Fitting`, `P3D-Valve`, `P3D-Support`).  
+   *(Note: These are AutoCAD polyface meshes and block attributes, NOT live Plant 3D piping objects).*
+
+### Method 3: Converting Centerlines to Live Pipe (`PLANTCONVERTLINETOPIPE`)
+
+If you import the `.dxf` or `.dwg` centerlines:
+1. Isolate the `P3D-Pipe-Ctr` layer containing 3D pipe centerlines.
+2. Run the Plant 3D command:
+   ```text
+   PLANTCONVERTLINETOPIPE
+   ```
+3. Select the 3D centerlines, choose your project spec and nominal size, and Plant 3D will convert the line into a live Plant 3D pipe.
 
 ---
 
 ## Test Suite
 
 Run the end-to-end integration test suite:
+
 ```bash
 python test_pipeline.py
 ```
 
 This verifies:
+
 1. Synthetic AutoPLANT component extraction and mapping.
 2. 3D solid mesh and PCF file generation.
 3. Spec mapping and service extraction via `ConfigManager`.
@@ -141,4 +177,5 @@ This verifies:
 ---
 
 ## License
+
 MIT License.
