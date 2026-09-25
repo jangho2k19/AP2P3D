@@ -1,0 +1,5 @@
+LineNumber,Status,In3DModel,InPIDLineList,Spec_3D,Spec_PID,Size_3D,Size_PID,ComponentCount_3D,Valves_3D,PID_Drawing,From_Equipment,To_Equipment,Notes
+"2""-SS150-003",PID_ONLY,No,Yes,-,SS150,-,2,0,0,PID-3001-B,N2-MANIFOLD,REACTOR-01,"Listed on P&ID line list, but no 3D piping components found"
+"4""-CS150-002",PID_ONLY,No,Yes,-,CS150,-,4,0,0,PID-2001-A,P-201,E-201,"Listed on P&ID line list, but no 3D piping components found"
+"6""-CS150-001",PID_ONLY,No,Yes,-,CS150,-,6,0,0,PID-2001-A,T-201,P-201,"Listed on P&ID line list, but no 3D piping components found"
+"PO-1105-6""-AA-IH",MATCHED,Yes,Yes,CS150_Metric,CS150_Metric,6,6,9,1,PID-1001-D,V-101,P-101A/B,Fully verified against P&ID

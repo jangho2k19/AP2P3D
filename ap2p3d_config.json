@@ -1,0 +1,158 @@
+{
+  "version": "1.0",
+  "description": "AP2P3D AutoPLANT to AutoCAD Plant 3D Mapping Configuration",
+  "units": "imperial",
+  "tolerance": 0.1,
+  "spec_mapping": {
+    "MMCS150": "CS150_Metric",
+    "CS150": "CS150",
+    "CS300": "CS300",
+    "CS600": "CS600",
+    "150LB_CS": "CS150",
+    "300LB_CS": "CS300",
+    "SS150": "SS150_Metric",
+    "SS300": "SS300_Metric",
+    "SS304_150": "SS150",
+    "SS316_150": "SS150",
+    "304SS_150": "SS150",
+    "316SS_150": "SS150",
+    "DEFAULT": "CS150"
+  },
+  "services": {
+    "CW": "Cooling Water",
+    "CWR": "Cooling Water Return",
+    "CWS": "Cooling Water Supply",
+    "PW": "Potable Water",
+    "RW": "Raw Water",
+    "FW": "Fire Water",
+    "STM": "Steam",
+    "LPS": "Low Pressure Steam",
+    "MPS": "Medium Pressure Steam",
+    "HPS": "High Pressure Steam",
+    "SC": "Steam Condensate",
+    "IA": "Instrument Air",
+    "PA": "Plant Air",
+    "N2": "Nitrogen",
+    "FG": "Fuel Gas",
+    "FO": "Fuel Oil",
+    "P": "Process",
+    "DR": "Drain",
+    "VENT": "Vent",
+    "FLR": "Flare"
+  },
+  "part_family_overrides": [
+    {
+      "match_block": [
+        "*BALL*",
+        "*BV*"
+      ],
+      "match_description": [
+        "*BALL*"
+      ],
+      "plant3d_class": "Valve",
+      "part_family": "Ball Valve"
+    },
+    {
+      "match_block": [
+        "*GATE*",
+        "*GV*"
+      ],
+      "match_description": [
+        "*GATE*"
+      ],
+      "plant3d_class": "Valve",
+      "part_family": "Gate Valve"
+    },
+    {
+      "match_block": [
+        "*GLOBE*",
+        "*GLV*"
+      ],
+      "match_description": [
+        "*GLOBE*"
+      ],
+      "plant3d_class": "Valve",
+      "part_family": "Globe Valve"
+    },
+    {
+      "match_block": [
+        "*CHECK*",
+        "*CV*",
+        "*NRV*"
+      ],
+      "match_description": [
+        "*CHECK*",
+        "*NON RETURN*"
+      ],
+      "plant3d_class": "Valve",
+      "part_family": "Check Valve"
+    },
+    {
+      "match_block": [
+        "*BFV*",
+        "*BUTTERFLY*"
+      ],
+      "match_description": [
+        "*BUTTERFLY*"
+      ],
+      "plant3d_class": "Valve",
+      "part_family": "Butterfly Valve"
+    },
+    {
+      "match_block": [
+        "*STRAINER*",
+        "*STR*"
+      ],
+      "match_description": [
+        "*STRAINER*",
+        "*Y-STR*"
+      ],
+      "plant3d_class": "InlineAsset",
+      "part_family": "Strainer - Y Type"
+    },
+    {
+      "match_block": [
+        "*EXP*JNT*",
+        "*FLEX*"
+      ],
+      "match_description": [
+        "*EXPANSION JOINT*",
+        "*FLEXIBLE*"
+      ],
+      "plant3d_class": "InlineAsset",
+      "part_family": "Expansion Joint"
+    }
+  ],
+  "property_mapping": {
+    "line_number": "LineNumberTag",
+    "spec": "PipingSpec",
+    "nominal_size": "NominalDiameter",
+    "nominal_size_2": "NominalDiameter2",
+    "component_tag": "Tag",
+    "material": "Material",
+    "schedule": "Schedule",
+    "rating": "PressureRating",
+    "end_type": "EndType1",
+    "insulation_type": "InsulationType",
+    "insulation_thickness": "InsulationThickness",
+    "description": "Description",
+    "weight": "Weight",
+    "commodity_code": "PartSizeShortDescription"
+  },
+  "end_type_mapping": {
+    "BW": "Butt-Weld",
+    "SW": "Socket-Weld",
+    "THD": "Threaded",
+    "SCR": "Threaded",
+    "FLG": "Flanged",
+    "FF": "Flat Face Flanged",
+    "RF": "Raised Face Flanged",
+    "RTJ": "Ring Type Joint Flanged",
+    "GRV": "Grooved",
+    "COMP": "Compression",
+    "PL": "Plain End",
+    "PE": "Plain End",
+    "BE": "Beveled End"
+  },
+  "nominal_size_overrides": {}
+}
