@@ -203,7 +203,9 @@ Command: AP2P3D_MIGRATE
 ### Plugin Command Reference
 - `AP2P3D_MIGRATE`: Direct DWG extraction and automatic native Plant 3D piping generation in one command.
 - `-AP2P3D_MIGRATE`: Command-line version of migration (scriptable, suppresses dialogs).
-- `AP2P3D_MIGRATE_SOLIDS`: Optional mode that generates basic AutoCAD 3D solids (for plain AutoCAD without Plant 3D).
+- `AP2P3D_TOPIPE`: Re-runs Plant 3D piping reconstruction from the remembered PCF deliverable with zero prompts.
+- `-AP2P3D_TOPIPE`: Command-line version of PCF to Pipe.
+- `AP2P3D_BATCH`: Batch migration across an entire folder of AutoPLANT models.
 - `AP2P3D_CONFIG`: Interactive JSON configuration loader.
 - `AP2P3D_ABOUT`: Version and build information.
 

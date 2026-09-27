@@ -120,7 +120,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
                 {
                     dwgPath = Path.Combine(Path.GetTempPath(), "ActiveAutoPLANTModel.dwg");
                 }
-                ExecuteMigration(doc, dwgPath, specOverride: "MMCS150", createDummySolids: false, extractFromActiveDb: true);
+                ExecuteMigration(doc, dwgPath, specOverride: "MMCS150", extractFromActiveDb: true);
                 return;
             }
 
@@ -154,7 +154,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
                 }
             }
 
-            ExecuteMigration(doc, dwgPath, specOverride: "MMCS150", createDummySolids: false, extractFromActiveDb: false);
+            ExecuteMigration(doc, dwgPath, specOverride: "MMCS150", extractFromActiveDb: false);
         }
 
         [CommandMethod("-AP2P3D_MIGRATE")]
@@ -180,7 +180,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
                 return;
             }
 
-            ExecuteMigration(doc, dwgPath, specOverride: "MMCS150", createDummySolids: false, extractFromActiveDb: false);
+            ExecuteMigration(doc, dwgPath, specOverride: "MMCS150", extractFromActiveDb: false);
         }
 
         [CommandMethod("AP2P3D_TOPIPE")]
@@ -266,34 +266,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
             ExecutePcfToPipe(doc, pcfPath);
         }
 
-        [CommandMethod("AP2P3D_MIGRATE_SOLIDS")]
-        public void MigrateSolidsCommand()
-        {
-            Document doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
-            Editor ed = doc.Editor;
-
-            string dwgPath = string.Empty;
-            using (var ofd = new OpenFileDialog())
-            {
-                ofd.Title = "Select Bentley AutoPLANT DWG File to Migrate (Basic 3D Solids)";
-                ofd.Filter = "AutoCAD DWG Files (*.dwg)|*.dwg|All Files (*.*)|*.*";
-                if (ofd.ShowDialog() != DialogResult.OK)
-                {
-                    ed.WriteMessage("\n[AP2P3D] Operation cancelled by user.\n");
-                    return;
-                }
-                dwgPath = ofd.FileName;
-            }
-
-            var pso = new PromptStringOptions("\nEnter target Plant 3D Spec [press Enter for auto-map]: ");
-            pso.AllowSpaces = false;
-            PromptResult pr = ed.GetString(pso);
-            string specOverride = pr.Status == PromptStatus.OK ? pr.StringResult.Trim() : string.Empty;
-
-            ExecuteMigration(doc, dwgPath, specOverride, createDummySolids: true, extractFromActiveDb: false);
-        }
-
-        private void ExecuteMigration(Document doc, string dwgPath, string specOverride, bool createDummySolids, bool extractFromActiveDb = false)
+        private void ExecuteMigration(Document doc, string dwgPath, string specOverride, bool extractFromActiveDb = false)
         {
             Editor ed = doc.Editor;
             ed.WriteMessage($"\n[AP2P3D] Direct DWG Extraction initiated: {Path.GetFileName(dwgPath)}...");
@@ -330,7 +303,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
                 string outputDir = Path.GetDirectoryName(dwgPath) ?? Path.GetTempPath();
 
                 ed.WriteMessage("\n[AP2P3D] Compiling verified ISOGEN PCF deliverable for native Plant 3D reconstruction...");
-                var report = reconstructor.Reconstruct(doc.Database, components, specOverride, outputDir, createDummySolids);
+                var report = reconstructor.Reconstruct(components, specOverride, outputDir);
 
                 // 3. Output Summary Report
                 ed.WriteMessage("\n=======================================================");
@@ -435,7 +408,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
                 try
                 {
                     var comps = reader.ReadExternalDwg(file);
-                    var rep = reconstructor.Reconstruct(doc.Database, comps, "", folderPath);
+                    var rep = reconstructor.Reconstruct(comps, "", folderPath);
                     totalPipes += rep.PipesCreated;
                     totalFittings += rep.FittingsCreated;
                 }

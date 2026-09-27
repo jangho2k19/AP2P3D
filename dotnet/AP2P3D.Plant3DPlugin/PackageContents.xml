@@ -22,6 +22,7 @@
             LoadOnAutoCADStartup="False">
             <Commands GroupName="AP2P3D">
                 <Command Global="AP2P3D_MIGRATE" Local="AP2P3D_MIGRATE" />
+                <Command Global="AP2P3D_TOPIPE" Local="AP2P3D_TOPIPE" />
                 <Command Global="AP2P3D_BATCH" Local="AP2P3D_BATCH" />
                 <Command Global="AP2P3D_CONFIG" Local="AP2P3D_CONFIG" />
                 <Command Global="AP2P3D_ABOUT" Local="AP2P3D_ABOUT" />
@@ -39,6 +40,7 @@
             LoadOnAutoCADStartup="False">
             <Commands GroupName="AP2P3D">
                 <Command Global="AP2P3D_MIGRATE" Local="AP2P3D_MIGRATE" />
+                <Command Global="AP2P3D_TOPIPE" Local="AP2P3D_TOPIPE" />
                 <Command Global="AP2P3D_BATCH" Local="AP2P3D_BATCH" />
                 <Command Global="AP2P3D_CONFIG" Local="AP2P3D_CONFIG" />
                 <Command Global="AP2P3D_ABOUT" Local="AP2P3D_ABOUT" />
