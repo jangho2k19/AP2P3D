@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ApplicationPackage 
+    SchemaVersion="1.0" 
+    AutodeskProduct="AutoCAD" 
+    ProductType="Application" 
+    Name="AP2P3D Migration Plugin" 
+    AppVersion="1.0.0" 
+    Description="Direct Bentley AutoPLANT DWG Extraction to Native AutoCAD Plant 3D Intelligent Piping" 
+    Author="AP2P3D Suite" 
+    ProductCode="{9E64F2D7-34E1-4FA3-8BC1-D0C0E789B123}" 
+    UpgradeCode="{34DFB8C2-211A-483B-A7B8-091B874F5A67}">
+    
+    <CompanyDetails Name="AP2P3D Migration Suite" />
+
+    <Components Description="AutoCAD Plant 3D 2018-2024 (.NET Framework 4.8)">
+        <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R22.0" SeriesMax="R24.3" />
+        <ComponentEntry 
+            AppName="AP2P3D" 
+            ModuleName="./bin/Release/net48/AP2P3D.Plant3DPlugin.dll" 
+            AppDescription="AP2P3D AutoPLANT to Plant 3D In-Process Native Engine" 
+            LoadOnCommandInvocation="True" 
+            LoadOnAutoCADStartup="False">
+            <Commands GroupName="AP2P3D">
+                <Command Global="AP2P3D_MIGRATE" Local="AP2P3D_MIGRATE" />
+                <Command Global="AP2P3D_BATCH" Local="AP2P3D_BATCH" />
+                <Command Global="AP2P3D_CONFIG" Local="AP2P3D_CONFIG" />
+                <Command Global="AP2P3D_ABOUT" Local="AP2P3D_ABOUT" />
+            </Commands>
+        </ComponentEntry>
+    </Components>
+
+    <Components Description="AutoCAD Plant 3D 2025+ (.NET 8.0)">
+        <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R25.0" />
+        <ComponentEntry 
+            AppName="AP2P3D" 
+            ModuleName="./bin/Release/net8.0-windows/AP2P3D.Plant3DPlugin.dll" 
+            AppDescription="AP2P3D AutoPLANT to Plant 3D In-Process Native Engine" 
+            LoadOnCommandInvocation="True" 
+            LoadOnAutoCADStartup="False">
+            <Commands GroupName="AP2P3D">
+                <Command Global="AP2P3D_MIGRATE" Local="AP2P3D_MIGRATE" />
+                <Command Global="AP2P3D_BATCH" Local="AP2P3D_BATCH" />
+                <Command Global="AP2P3D_CONFIG" Local="AP2P3D_CONFIG" />
+                <Command Global="AP2P3D_ABOUT" Local="AP2P3D_ABOUT" />
+            </Commands>
+        </ComponentEntry>
+    </Components>
+</ApplicationPackage>

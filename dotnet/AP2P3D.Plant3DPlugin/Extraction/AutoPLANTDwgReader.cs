@@ -1,0 +1,478 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.Geometry;
+using AP2P3D.Plant3DPlugin.Models;
+
+namespace AP2P3D.Plant3DPlugin.Extraction
+{
+    public class AutoPLANTDwgReader
+    {
+        public List<AutoPLANTComponent> ReadExternalDwg(string dwgFilePath)
+        {
+            var components = new List<AutoPLANTComponent>();
+
+            using (Database db = new Database(false, true))
+            {
+                db.ReadDwgFile(dwgFilePath, FileOpenMode.OpenForReadAndAllShare, true, null);
+                db.CloseInput(true);
+
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    components = ReadFromDatabase(db, tr);
+                    tr.Commit();
+                }
+            }
+
+            return components;
+        }
+
+        public List<AutoPLANTComponent> ReadFromDatabase(Database db, Transaction tr)
+        {
+            var components = new List<AutoPLANTComponent>();
+            BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+            foreach (ObjectId objId in btr)
+            {
+                if (objId.ObjectClass.DxfName.Equals("INSERT", StringComparison.OrdinalIgnoreCase))
+                {
+                    var br = tr.GetObject(objId, OpenMode.ForRead) as BlockReference;
+                    if (br != null)
+                    {
+                        var comp = ParseBlockReference(br, tr);
+                        if (comp != null)
+                        {
+                            components.Add(comp);
+                        }
+                    }
+                }
+            }
+
+            // Post-process: associate topworks operators to valves to calculate true spindle directions
+            var topworksList = new List<AutoPLANTComponent>();
+            var valveList = new List<AutoPLANTComponent>();
+
+            foreach (var c in components)
+            {
+                if (c.Type == ComponentType.Specialty && c.AutoPlantClass.IndexOf("TOPWORKS", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    topworksList.Add(c);
+                }
+                else if (c.Type == ComponentType.Valve)
+                {
+                    valveList.Add(c);
+                }
+            }
+
+            foreach (var valve in valveList)
+            {
+                Point3d valvePt = valve.CenterPoint ?? valve.InsertPoint;
+                AutoPLANTComponent? matchedTw = null;
+                double bestDist = double.MaxValue;
+
+                foreach (var tw in topworksList)
+                {
+                    Point3d twPt = tw.Point1 ?? tw.InsertPoint;
+                    double dist = twPt.DistanceTo(valvePt);
+                    if (dist < 10.0 && dist < bestDist)
+                    {
+                        bestDist = dist;
+                        matchedTw = tw;
+                    }
+                }
+
+                if (matchedTw != null && matchedTw.Point1.HasValue && matchedTw.Point2.HasValue)
+                {
+                    Vector3d sv = matchedTw.Point2.Value - matchedTw.Point1.Value;
+                    if (sv.Length > 1e-4)
+                    {
+                        sv = sv.GetNormal();
+                        double absX = Math.Abs(sv.X);
+                        double absY = Math.Abs(sv.Y);
+                        double absZ = Math.Abs(sv.Z);
+
+                        string primary;
+                        if (absX >= absY && absX >= absZ)
+                        {
+                            primary = sv.X > 0 ? "EAST" : "WEST";
+                        }
+                        else if (absY >= absX && absY >= absZ)
+                        {
+                            primary = sv.Y > 0 ? "NORTH" : "SOUTH";
+                        }
+                        else
+                        {
+                            primary = sv.Z > 0 ? "UP" : "DOWN";
+                        }
+
+                        valve.SpindleDirection = primary;
+
+                        // Check for skew angle
+                        Vector3d primaryVec = primary switch
+                        {
+                            "EAST" => Vector3d.XAxis,
+                            "WEST" => -Vector3d.XAxis,
+                            "NORTH" => Vector3d.YAxis,
+                            "SOUTH" => -Vector3d.YAxis,
+                            "UP" => Vector3d.ZAxis,
+                            "DOWN" => -Vector3d.ZAxis,
+                            _ => Vector3d.ZAxis
+                        };
+
+                        double angleRad = primaryVec.GetAngleTo(sv);
+                        double angleDeg = Math.Round(angleRad * 180.0 / Math.PI);
+                        if (angleDeg >= 1.0)
+                        {
+                            string secondary = "";
+                            if (primary == "NORTH" || primary == "SOUTH")
+                            {
+                                if (absZ >= absX) secondary = sv.Z > 0 ? "UP" : "DOWN";
+                                else secondary = sv.X > 0 ? "EAST" : "WEST";
+                            }
+                            else if (primary == "EAST" || primary == "WEST")
+                            {
+                                if (absZ >= absY) secondary = sv.Z > 0 ? "UP" : "DOWN";
+                                else secondary = sv.Y > 0 ? "NORTH" : "SOUTH";
+                            }
+                            else
+                            {
+                                if (absY >= absX) secondary = sv.Y > 0 ? "NORTH" : "SOUTH";
+                                else secondary = sv.X > 0 ? "EAST" : "WEST";
+                            }
+
+                            valve.SpindleSkewDirection = $"{primary} {(int)angleDeg} {secondary}";
+                        }
+                    }
+                }
+            }
+
+            return components;
+        }
+
+        private AutoPLANTComponent? ParseBlockReference(BlockReference br, Transaction tr)
+        {
+            ResultBuffer? allXData = br.XData;
+            if (allXData == null) return null;
+
+            // 1. Group XDATA by application ID
+            var appData = new Dictionary<string, List<TypedValue>>(StringComparer.OrdinalIgnoreCase);
+            string currentApp = "";
+
+            foreach (TypedValue tv in allXData)
+            {
+                if (tv.TypeCode == (short)DxfCode.ExtendedDataRegAppName)
+                {
+                    currentApp = tv.Value?.ToString() ?? "";
+                    if (!string.IsNullOrEmpty(currentApp) && !appData.ContainsKey(currentApp))
+                    {
+                        appData[currentApp] = new List<TypedValue>();
+                    }
+                }
+                else if (!string.IsNullOrEmpty(currentApp))
+                {
+                    appData[currentApp].Add(tv);
+                }
+            }
+
+            // Check if this entity has any AutoPLANT XDATA
+            bool isAutoPlant = false;
+            foreach (var app in appData.Keys)
+            {
+                if (app.StartsWith("AT_", StringComparison.OrdinalIgnoreCase) ||
+                    app.StartsWith("AP_", StringComparison.OrdinalIgnoreCase) ||
+                    app.Equals("AUTOPLANT", StringComparison.OrdinalIgnoreCase))
+                {
+                    isAutoPlant = true;
+                    break;
+                }
+            }
+
+            if (!isAutoPlant && !br.Name.StartsWith("AT_", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var comp = new AutoPLANTComponent
+            {
+                Handle = br.Handle.ToString(),
+                BlockName = br.Name,
+                Layer = br.Layer,
+                InsertPoint = br.Position,
+                Rotation = br.Rotation,
+                Scale = br.ScaleFactors
+            };
+
+            // 2. Parse bracketed { KEY VAL } pairs across all AutoPLANT apps
+            var xdataProps = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kvp in appData)
+            {
+                var tags = kvp.Value;
+                string? curKey = null;
+
+                for (int i = 0; i < tags.Count; i++)
+                {
+                    var t = tags[i];
+                    if (t.TypeCode == (short)DxfCode.ExtendedDataControlString)
+                    {
+                        curKey = null; // '{' or '}' resets key
+                    }
+                    else if (curKey == null && (t.TypeCode == (short)DxfCode.ExtendedDataAsciiString || t.TypeCode == (short)DxfCode.ExtendedDataRegAppName))
+                    {
+                        string strVal = t.Value?.ToString()?.Trim() ?? "";
+                        if (strVal.Contains("="))
+                        {
+                            int eq = strVal.IndexOf('=');
+                            xdataProps[strVal.Substring(0, eq).Trim().ToUpperInvariant()] = strVal.Substring(eq + 1).Trim();
+                        }
+                        else
+                        {
+                            curKey = strVal.ToUpperInvariant();
+                        }
+                    }
+                    else if (curKey != null)
+                    {
+                        xdataProps[curKey] = t.Value!;
+                        curKey = null;
+                    }
+                }
+            }
+
+            // 3. Parse Ports from AT_PORT_PORT*
+            foreach (var kvp in appData)
+            {
+                string app = kvp.Key;
+                if (app.StartsWith("AT_PORT_PORT", StringComparison.OrdinalIgnoreCase))
+                {
+                    string portName = app.Replace("AT_PORT_", "");
+                    Point3d? loc = null;
+                    Vector3d dir = Vector3d.ZAxis;
+                    string nd = "";
+                    string ec = "";
+                    double od = 0.0;
+
+                    var tags = kvp.Value;
+                    for (int i = 0; i < tags.Count; i++)
+                    {
+                        var t = tags[i];
+                        if (t.TypeCode == (short)DxfCode.ExtendedDataAsciiString && t.Value is string s)
+                        {
+                            string key = s.Trim().ToUpperInvariant();
+                            if (key == "LOC")
+                            {
+                                for (int j = i + 1; j < tags.Count && j <= i + 2; j++)
+                                {
+                                    if (TryExtractPoint3d(tags[j], out Point3d pt))
+                                    {
+                                        loc = pt;
+                                        break;
+                                    }
+                                }
+                            }
+                            else if (key == "DIR")
+                            {
+                                for (int j = i + 1; j < tags.Count && j <= i + 2; j++)
+                                {
+                                    if (TryExtractVector3d(tags[j], out Vector3d v))
+                                    {
+                                        dir = v;
+                                        break;
+                                    }
+                                }
+                            }
+                            else if (key == "ND" && i + 1 < tags.Count)
+                            {
+                                nd = tags[i + 1].Value?.ToString()?.Trim() ?? "";
+                            }
+                            else if (key == "EC" && i + 1 < tags.Count)
+                            {
+                                string rawEc = tags[i + 1].Value?.ToString()?.Trim() ?? "";
+                                ec = rawEc.Split(';')[0].Trim();
+                            }
+                            else if (key == "OD" && i + 1 < tags.Count)
+                            {
+                                double.TryParse(tags[i + 1].Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out od);
+                            }
+                        }
+                    }
+
+                    if (loc.HasValue)
+                    {
+                        comp.Ports.Add(new PortData
+                        {
+                            Name = portName,
+                            Location = loc.Value,
+                            Direction = dir,
+                            NominalSize = nd,
+                            EndType = !string.IsNullOrEmpty(ec) ? ec : "BW",
+                            OutsideDiameter = od
+                        });
+                    }
+                }
+            }
+
+            // 4. Parse Points from AT_PTS
+            if (appData.TryGetValue("AT_PTS", out var ptsTags))
+            {
+                for (int i = 0; i < ptsTags.Count; i++)
+                {
+                    var t = ptsTags[i];
+                    if (t.TypeCode == (short)DxfCode.ExtendedDataAsciiString && t.Value is string ptName)
+                    {
+                        string nameUpper = ptName.Trim().ToUpperInvariant();
+                        for (int j = i + 1; j < ptsTags.Count && j <= i + 2; j++)
+                        {
+                            if (TryExtractPoint3d(ptsTags[j], out Point3d pt))
+                            {
+                                if (nameUpper == "CP") comp.CenterPoint = pt;
+                                else if (nameUpper == "PIPEPT") comp.PipePoint = pt;
+                                else if (nameUpper == "INSPT") comp.InsertPoint = pt;
+                                else if (nameUpper == "P1") comp.Point1 = pt;
+                                else if (nameUpper == "P2") comp.Point2 = pt;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Parse Unique Component ID from AT_GRP (GN)
+            if (appData.TryGetValue("AT_GRP", out var grpTags))
+            {
+                for (int i = 0; i < grpTags.Count; i++)
+                {
+                    if (grpTags[i].TypeCode == (short)DxfCode.ExtendedDataAsciiString &&
+                        grpTags[i].Value?.ToString()?.Trim().ToUpperInvariant() == "GN" &&
+                        i + 1 < grpTags.Count)
+                    {
+                        comp.UniqueComponentId = grpTags[i + 1].Value?.ToString()?.Trim() ?? "";
+                    }
+                }
+            }
+
+            // 6. Map Line Number, Spec, Size, Class, SKEY, ItemCode
+            if (xdataProps.TryGetValue("LINENUMBER", out var ln) && ln != null) comp.LineNumber = ln.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("LINE_NUMBER", out var ln2) && ln2 != null) comp.LineNumber = ln2.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("PIPELINE", out var ln3) && ln3 != null) comp.LineNumber = ln3.ToString()!.Trim();
+
+            // Fallback: check layer name for pipeline
+            if (string.IsNullOrEmpty(comp.LineNumber) && !string.IsNullOrEmpty(comp.Layer))
+            {
+                string cleanLayer = comp.Layer.Replace("_Welds", "");
+                if (Regex.IsMatch(cleanLayer, @"\w+[-_]\d+[-_]"))
+                {
+                    comp.LineNumber = cleanLayer;
+                }
+            }
+
+            if (xdataProps.TryGetValue("SPEC", out var sp) && sp != null) comp.Spec = sp.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("PIPING_SPEC", out var sp2) && sp2 != null) comp.Spec = sp2.ToString()!.Trim();
+
+            if (xdataProps.TryGetValue("MAIN_SIZE", out var ms) && ms != null && ms.ToString() != "0")
+            {
+                comp.NominalSize = ms.ToString()!.Trim();
+            }
+            else if (comp.Ports.Count > 0 && !string.IsNullOrEmpty(comp.Ports[0].NominalSize))
+            {
+                comp.NominalSize = comp.Ports[0].NominalSize;
+            }
+
+            if (xdataProps.TryGetValue("BRAN_SIZE", out var bs) && bs != null && !string.IsNullOrWhiteSpace(bs.ToString()) && bs.ToString() != "0")
+            {
+                comp.NominalSize2 = bs.ToString()!.Trim();
+            }
+            else if (comp.Ports.Count > 1 && !string.IsNullOrEmpty(comp.Ports[1].NominalSize) && comp.Ports[1].NominalSize != comp.NominalSize)
+            {
+                comp.NominalSize2 = comp.Ports[1].NominalSize;
+            }
+
+            if (xdataProps.TryGetValue("CLASS", out var cls) && cls != null) comp.AutoPlantClass = cls.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("CLS", out var cls2) && cls2 != null) comp.AutoPlantClass = cls2.ToString()!.Trim();
+
+            if (xdataProps.TryGetValue("PIECE_MARK", out var pm) && pm != null && !string.IsNullOrWhiteSpace(pm.ToString()))
+            {
+                comp.ItemCode = pm.ToString()!.Trim();
+            }
+
+            if (xdataProps.TryGetValue("SHOP_FLD", out var sf) && sf != null)
+            {
+                comp.ShopField = sf.ToString()!.Trim();
+            }
+
+            if (xdataProps.TryGetValue("SHORT_DESC", out var sd) && sd != null) comp.CommodityCode = sd.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("ITEM_CODE", out var ic) && ic != null) comp.CommodityCode = ic.ToString()!.Trim();
+
+            if (xdataProps.TryGetValue("SKEY", out var sk) && sk != null) comp.Skey = sk.ToString()!.Trim();
+            if (xdataProps.TryGetValue("LONG_DESCR", out var ld) && ld != null) comp.Description = ld.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("DESCRIPTION", out var desc) && desc != null) comp.Description = desc.ToString()!.Trim();
+            if (xdataProps.TryGetValue("SCHEDULE", out var sch) && sch != null) comp.Schedule = sch.ToString()!.Trim();
+            if (xdataProps.TryGetValue("MATERIAL", out var mat) && mat != null) comp.Material = mat.ToString()!.Trim();
+
+            // 7. Classify Component Type
+            comp.Type = ClassifyComponent(comp);
+
+            // For support, pipeline position is PIPEPT
+            if (comp.Type == ComponentType.Support && comp.PipePoint.HasValue)
+            {
+                comp.InsertPoint = comp.PipePoint.Value;
+            }
+
+            return comp;
+        }
+
+        private static bool TryExtractPoint3d(TypedValue tv, out Point3d pt)
+        {
+            if (tv.Value is Point3d p) { pt = p; return true; }
+            if (tv.Value is double[] arr && arr.Length >= 3) { pt = new Point3d(arr[0], arr[1], arr[2]); return true; }
+            if (tv.Value is float[] farr && farr.Length >= 3) { pt = new Point3d(farr[0], farr[1], farr[2]); return true; }
+            pt = Point3d.Origin;
+            return false;
+        }
+
+        private static bool TryExtractVector3d(TypedValue tv, out Vector3d vec)
+        {
+            if (tv.Value is Vector3d v) { vec = v; return true; }
+            if (tv.Value is Point3d p) { vec = new Vector3d(p.X, p.Y, p.Z); return true; }
+            if (tv.Value is double[] arr && arr.Length >= 3) { vec = new Vector3d(arr[0], arr[1], arr[2]); return true; }
+            vec = Vector3d.ZAxis;
+            return false;
+        }
+
+        private ComponentType ClassifyComponent(AutoPLANTComponent comp)
+        {
+            string apClass = comp.AutoPlantClass.ToUpperInvariant();
+
+            if (apClass.Contains("PIPE")) return ComponentType.Pipe;
+            if (apClass.Contains("ELBOW") || apClass.Contains("BEND")) return ComponentType.Elbow;
+            if (apClass.Contains("VALVE")) return ComponentType.Valve;
+            if (apClass.Contains("OLETWELD")) return ComponentType.Weld;
+            if (apClass.Contains("OLET") || apClass.Contains("WELDOLET")) return ComponentType.Olet;
+            if (apClass.Contains("BUTTWELD") || apClass.Contains("WELD")) return ComponentType.Weld;
+            if (apClass.Contains("SUPPORT")) return ComponentType.Support;
+            if (apClass.Contains("TOPWORKS") || apClass.Contains("HANDWHEEL")) return ComponentType.Specialty;
+            if (apClass.Contains("TEE")) return ComponentType.Tee;
+            if (apClass.Contains("REDUCER")) return ComponentType.Reducer;
+            if (apClass.Contains("FLANGE")) return ComponentType.Flange;
+            if (apClass.Contains("GASKET")) return ComponentType.Gasket;
+            if (apClass.Contains("BOLT")) return ComponentType.BoltSet;
+            if (apClass.Contains("CAP")) return ComponentType.Cap;
+            if (apClass.Contains("INSTRUMENT")) return ComponentType.Instrument;
+
+            // Fallback to SKEY / CommodityCode
+            string skey = comp.Skey.ToUpperInvariant();
+            if (skey.StartsWith("EL")) return ComponentType.Elbow;
+            if (skey.StartsWith("V")) return ComponentType.Valve;
+            if (skey.StartsWith("W")) return ComponentType.Weld;
+
+            // Fallback to block name
+            string bname = comp.BlockName.ToUpperInvariant();
+            if (bname.Contains("PIPE") && !bname.Contains("MASTER")) return ComponentType.Pipe;
+            if (bname.Contains("ELBOW")) return ComponentType.Elbow;
+            if (bname.Contains("VALVE")) return ComponentType.Valve;
+
+            return ComponentType.Unknown;
+        }
+    }
+}

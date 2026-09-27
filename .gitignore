@@ -1,10 +1,37 @@
+# Python
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 .pytest_cache/
+*.log
+
+# Test & Conversion Outputs
 _converted/
 test_output/
 batch_output/
 batch_models/
-*.log
+
+# AutoCAD / Plant 3D Temporary & Lock Files
+*.dwl
+*.dwl2
+*.bak
+*.err
+AP2P3D_LastPcfPath.txt
+
+# .NET / C# Build Artifacts
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.pdb
+
+# IDE & OS Metadata
+.vs/
+.idea/
+.vscode/
+Thumbs.db
+[Dd]esktop.ini
+scratch/

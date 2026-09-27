@@ -119,7 +119,26 @@ python main.py --generate-config my_custom_config.json
 > Simply copying a converted DWG or DXF into the Project Manager only brings in **dumb AutoCAD blocks and meshes** — they will **NOT** display Plant 3D properties (such as `LineNumberTag`, `PipingSpec`, `NominalDiameter`), will not appear in the Plant 3D Data Manager, and cannot generate isometric drawings.  
 > **Method 1 (`PLANTPCFTOPIPE`) is the ONLY Autodesk-supported method to generate true, intelligent Plant 3D piping assets with full properties.**
 
-### Method 1: Native Intelligent Piping Reconstruction via PCF (Recommended)
+### Method 0: Direct DWG In-Process Plugin (Fastest & 1-Click Native)
+
+For instant in-session migration without manual dialog steps, use the bundled [AP2P3D.Plant3DPlugin](file:///f:/VS/AP2P3D/dotnet/AP2P3D.Plant3DPlugin/README_PLUGIN.md):
+
+1. Inside AutoCAD Plant 3D, load the plugin via `NETLOAD`:
+   ```text
+   NETLOAD -> AP2P3D.Plant3DPlugin.dll
+   ```
+2. Type command:
+   ```text
+   AP2P3D_MIGRATE
+   ```
+3. The plugin reads AutoPLANT XDATA directly from the DWG in memory, compiles the ISOGEN PCF deliverable, remembers the PCF path across sessions, and automatically invokes `_.-PLANTPCFTOPIPE` without prompting for the file name.
+4. **Reconstruct anytime with remembered PCF:**
+   ```text
+   AP2P3D_TOPIPE
+   ```
+   Runs `PLANTPCFTOPIPE` with the remembered PCF deliverable in any drawing immediately with zero prompts!
+
+### Method 1: Native Intelligent Piping Reconstruction via PCF (Recommended for CLI Pipelines)
 
 This creates **live, fully intelligent AutoCAD Plant 3D components** with parametric routing grips, dynamic ports, and all properties populated in the Plant 3D Properties palette:
 
@@ -155,6 +174,38 @@ If you import the `.dxf` or `.dwg` centerlines:
    PLANTCONVERTLINETOPIPE
    ```
 3. Select the 3D centerlines, choose your project spec and nominal size, and Plant 3D will convert the line into a live Plant 3D pipe.
+
+---
+
+## In-Process AutoCAD Plant 3D .NET Plugin (`AP2P3D.Plant3DPlugin`)
+
+For users working directly inside AutoCAD Plant 3D, the suite includes an **in-process .NET C# plugin** that executes direct DWG XDATA extraction and generates 100% native Plant 3D parametric components in a **single command**.
+
+### 1. Load the Plugin
+Inside AutoCAD Plant 3D:
+```text
+Command: NETLOAD
+```
+Select `F:\VS\AP2P3D\dotnet\AP2P3D.Plant3DPlugin\bin\Release\net48\AP2P3D.Plant3DPlugin.dll`.
+
+### 2. Run Migration in One Command
+```text
+Command: AP2P3D_MIGRATE
+```
+1. Select your Bentley AutoPLANT DWG file.
+2. Press **Enter** to accept the auto-mapped spec (e.g. `MMCS150`).
+3. The plugin will:
+   - Extract AutoPLANT XDATA in memory without intermediate DXF files.
+   - Suppress dummy 3D AutoCAD solids.
+   - Automatically compile the verified ISOGEN PCF deliverable (with full `MATERIALS` catalog metadata).
+   - Automatically trigger Plant 3D's native `PLANTPCFTOPIPE` engine to generate **100% native Plant 3D parametric piping entities with dynamic grips and spec connections** in the current drawing.
+
+### Plugin Command Reference
+- `AP2P3D_MIGRATE`: Direct DWG extraction and automatic native Plant 3D piping generation in one command.
+- `-AP2P3D_MIGRATE`: Command-line version of migration (scriptable, suppresses dialogs).
+- `AP2P3D_MIGRATE_SOLIDS`: Optional mode that generates basic AutoCAD 3D solids (for plain AutoCAD without Plant 3D).
+- `AP2P3D_CONFIG`: Interactive JSON configuration loader.
+- `AP2P3D_ABOUT`: Version and build information.
 
 ---
 

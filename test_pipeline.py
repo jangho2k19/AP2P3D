@@ -305,6 +305,57 @@ def test_config_and_pid(sample_dxf: str):
     return True
 
 
+def _ensure_batch_models(batch_dir: str):
+    """Generate synthetic multi-drawing batch models for integration testing."""
+    import shutil
+    os.makedirs(batch_dir, exist_ok=True)
+    root = os.path.dirname(__file__)
+
+    # 1. Unit100_Piping.dwg
+    dwg_src = os.path.join(root, "test.dwg")
+    unit100 = os.path.join(batch_dir, "Unit100_Piping.dwg")
+    if os.path.exists(dwg_src) and not os.path.exists(unit100):
+        shutil.copy(dwg_src, unit100)
+
+    # 2. Unit200_Piping.dxf
+    sample_dxf = os.path.join(root, "test_output", "sample_autoplant.dxf")
+    unit200 = os.path.join(batch_dir, "Unit200_Piping.dxf")
+    if os.path.exists(sample_dxf) and not os.path.exists(unit200):
+        shutil.copy(sample_dxf, unit200)
+
+    # 3. Unit300_TieIns.dxf (testing cross-drawing pipeline continuity)
+    unit300 = os.path.join(batch_dir, "Unit300_TieIns.dxf")
+    if not os.path.exists(unit300):
+        doc = ezdxf.new("R2018")
+        msp = doc.modelspace()
+        doc.layers.add("AP-PIPE", color=1)
+        doc.layers.add("AP-VALVE", color=4)
+
+        pipe_block = doc.blocks.new("PIPE_SEGMENT")
+        pipe_block.add_line((0, 0, 0), (15, 0, 0))
+        pipe_block.add_attdef("LINE_NUMBER", insert=(0, -0.5, 0), text="")
+        pipe_block.add_attdef("SPEC", insert=(0, -1, 0), text="")
+        pipe_block.add_attdef("SIZE", insert=(0, -1.5, 0), text="")
+
+        valve_block = doc.blocks.new("CHECK_VALVE")
+        valve_block.add_circle((0, 0, 0), radius=0.6)
+        valve_block.add_attdef("LINE_NUMBER", insert=(0, -0.5, 0), text="")
+        valve_block.add_attdef("SPEC", insert=(0, -1, 0), text="")
+        valve_block.add_attdef("SIZE", insert=(0, -1.5, 0), text="")
+        valve_block.add_attdef("TAG", insert=(0, -2, 0), text="")
+
+        ins = msp.add_blockref("PIPE_SEGMENT", insert=(1000, 660, 0), dxfattribs={"layer": "AP-PIPE"})
+        ins.add_auto_attribs({"LINE_NUMBER": 'PO-1105-6"-AA-IH', "SPEC": "MMCS150", "SIZE": "6"})
+
+        ins = msp.add_blockref("CHECK_VALVE", insert=(1015, 660, 0), dxfattribs={"layer": "AP-VALVE"})
+        ins.add_auto_attribs({"LINE_NUMBER": 'PO-1105-6"-AA-IH', "SPEC": "MMCS150", "SIZE": "6", "TAG": "CKV-1105"})
+
+        ins = msp.add_blockref("PIPE_SEGMENT", insert=(500, 500, 0), dxfattribs={"layer": "AP-PIPE"})
+        ins.add_auto_attribs({"LINE_NUMBER": '3"-CW-2001-CS150', "SPEC": "CS150", "SIZE": "3"})
+
+        doc.saveas(unit300)
+
+
 def test_batch_processor():
     """Test BatchProcessor across multi-drawing model directory."""
     from src.batch_processor import BatchProcessor
@@ -312,8 +363,7 @@ def test_batch_processor():
 
     print("\n=== Testing BatchProcessor Multi-Drawing Suite ===")
     batch_dir = os.path.join(os.path.dirname(__file__), "batch_models")
-    if not os.path.exists(batch_dir):
-        from scratch.setup_batch_test import batch_dir as b_path
+    _ensure_batch_models(batch_dir)
 
     out_dir = os.path.join(os.path.dirname(__file__), "test_output", "batch_test_out")
     cfg = ConfigManager()
