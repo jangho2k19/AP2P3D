@@ -35,8 +35,15 @@ namespace AP2P3D.Plant3DPlugin.Extraction
             BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
             BlockTableRecord btr = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
 
+            int processed = 0;
             foreach (ObjectId objId in btr)
             {
+                processed++;
+                if ((processed & 511) == 0)
+                {
+                    System.Windows.Forms.Application.DoEvents();
+                }
+
                 if (objId.ObjectClass.DxfName.Equals("INSERT", StringComparison.OrdinalIgnoreCase))
                 {
                     var br = tr.GetObject(objId, OpenMode.ForRead) as BlockReference;
@@ -67,20 +74,54 @@ namespace AP2P3D.Plant3DPlugin.Extraction
                 }
             }
 
+            // Spatial grid index for topworks matching (O(1) instead of O(V * T))
+            var twGrid = new Dictionary<string, List<AutoPLANTComponent>>(StringComparer.Ordinal);
+            double twCell = 20.0;
+            string GetTwKey(Point3d pt) => $"{(long)Math.Floor(pt.X / twCell)}:{(long)Math.Floor(pt.Y / twCell)}:{(long)Math.Floor(pt.Z / twCell)}";
+
+            foreach (var tw in topworksList)
+            {
+                Point3d twPt = tw.Point1 ?? tw.InsertPoint;
+                string k = GetTwKey(twPt);
+                if (!twGrid.TryGetValue(k, out var list))
+                {
+                    list = new List<AutoPLANTComponent>();
+                    twGrid[k] = list;
+                }
+                list.Add(tw);
+            }
+
             foreach (var valve in valveList)
             {
                 Point3d valvePt = valve.CenterPoint ?? valve.InsertPoint;
                 AutoPLANTComponent? matchedTw = null;
                 double bestDist = double.MaxValue;
 
-                foreach (var tw in topworksList)
+                long cx = (long)Math.Floor(valvePt.X / twCell);
+                long cy = (long)Math.Floor(valvePt.Y / twCell);
+                long cz = (long)Math.Floor(valvePt.Z / twCell);
+
+                for (long dx = -1; dx <= 1; dx++)
                 {
-                    Point3d twPt = tw.Point1 ?? tw.InsertPoint;
-                    double dist = twPt.DistanceTo(valvePt);
-                    if (dist < 10.0 && dist < bestDist)
+                    for (long dy = -1; dy <= 1; dy++)
                     {
-                        bestDist = dist;
-                        matchedTw = tw;
+                        for (long dz = -1; dz <= 1; dz++)
+                        {
+                            string key = $"{cx + dx}:{cy + dy}:{cz + dz}";
+                            if (twGrid.TryGetValue(key, out var list))
+                            {
+                                foreach (var tw in list)
+                                {
+                                    Point3d twPt = tw.Point1 ?? tw.InsertPoint;
+                                    double dist = twPt.DistanceTo(valvePt);
+                                    if (dist < 10.0 && dist < bestDist)
+                                    {
+                                        bestDist = dist;
+                                        matchedTw = tw;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

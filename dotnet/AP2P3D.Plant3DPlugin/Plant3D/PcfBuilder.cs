@@ -94,15 +94,15 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                         }
                     }
 
-                    // Build endpoint map to identify true terminal open ends
-                    var allEndpoints = new List<Tuple<Point3d, AutoPLANTComponent>>();
+                    // Build spatial endpoint index to identify true terminal open ends in O(1) time
+                    var allEndpoints = new SpatialEndpointIndex();
                     foreach (var c in comps)
                     {
                         if (c.Type == ComponentType.Pipe || c.Type == ComponentType.Valve || c.Type == ComponentType.Tee || c.Type == ComponentType.Elbow || c.Type == ComponentType.Flange || c.Type == ComponentType.Reducer)
                         {
-                            if (c.Ports.Count >= 1) allEndpoints.Add(Tuple.Create(c.Ports[0].Location, c));
-                            if (c.Ports.Count >= 2) allEndpoints.Add(Tuple.Create(c.Ports[1].Location, c));
-                            if (c.Ports.Count >= 3) allEndpoints.Add(Tuple.Create(c.Ports[2].Location, c));
+                            if (c.Ports.Count >= 1) allEndpoints.Add(c.Ports[0].Location, c);
+                            if (c.Ports.Count >= 2) allEndpoints.Add(c.Ports[1].Location, c);
+                            if (c.Ports.Count >= 3) allEndpoints.Add(c.Ports[2].Location, c);
                         }
                     }
 
@@ -155,7 +155,7 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
             StreamWriter sw,
             AutoPLANTComponent comp,
             string activeSpec,
-            List<Tuple<Point3d, AutoPLANTComponent>> allEndpoints)
+            SpatialEndpointIndex allEndpoints)
         {
             var p1 = comp.InsertPoint;
             var p2 = comp.InsertPoint;
@@ -392,23 +392,74 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
             }
         }
 
-        private static void CheckAndWriteOpenEnd(StreamWriter sw, AutoPLANTComponent self, Point3d pt, List<Tuple<Point3d, AutoPLANTComponent>> allEndpoints)
+        private static void CheckAndWriteOpenEnd(StreamWriter sw, AutoPLANTComponent self, Point3d pt, SpatialEndpointIndex allEndpoints)
         {
-            // If this point is not connected to any other piping component, emit END-POSITION-OPEN
-            int matchCount = 0;
-            foreach (var item in allEndpoints)
-            {
-                if (item.Item2 != self && item.Item1.DistanceTo(pt) < 5.0)
-                {
-                    matchCount++;
-                }
-            }
-
-            if (matchCount == 0)
+            // If this point is not connected to any other piping component within 5mm, emit END-POSITION-OPEN
+            if (!allEndpoints.HasConnection(pt, self, 5.0))
             {
                 sw.WriteLine("END-POSITION-OPEN");
                 sw.WriteLine($"    CO-ORDS  {Fmt(pt.X)}          {Fmt(pt.Y)}          {Fmt(pt.Z)}");
                 sw.WriteLine();
+            }
+        }
+
+        private class SpatialEndpointIndex
+        {
+            private readonly double _cellSize;
+            private readonly Dictionary<string, List<Tuple<Point3d, AutoPLANTComponent>>> _cells;
+
+            public SpatialEndpointIndex(double cellSize = 10.0)
+            {
+                _cellSize = cellSize;
+                _cells = new Dictionary<string, List<Tuple<Point3d, AutoPLANTComponent>>>(StringComparer.Ordinal);
+            }
+
+            private string GetCellKey(double x, double y, double z)
+            {
+                long cx = (long)Math.Floor(x / _cellSize);
+                long cy = (long)Math.Floor(y / _cellSize);
+                long cz = (long)Math.Floor(z / _cellSize);
+                return $"{cx}:{cy}:{cz}";
+            }
+
+            public void Add(Point3d pt, AutoPLANTComponent comp)
+            {
+                string key = GetCellKey(pt.X, pt.Y, pt.Z);
+                if (!_cells.TryGetValue(key, out var list))
+                {
+                    list = new List<Tuple<Point3d, AutoPLANTComponent>>();
+                    _cells[key] = list;
+                }
+                list.Add(Tuple.Create(pt, comp));
+            }
+
+            public bool HasConnection(Point3d pt, AutoPLANTComponent self, double tolerance = 5.0)
+            {
+                long cx = (long)Math.Floor(pt.X / _cellSize);
+                long cy = (long)Math.Floor(pt.Y / _cellSize);
+                long cz = (long)Math.Floor(pt.Z / _cellSize);
+
+                for (long dx = -1; dx <= 1; dx++)
+                {
+                    for (long dy = -1; dy <= 1; dy++)
+                    {
+                        for (long dz = -1; dz <= 1; dz++)
+                        {
+                            string key = $"{cx + dx}:{cy + dy}:{cz + dz}";
+                            if (_cells.TryGetValue(key, out var list))
+                            {
+                                foreach (var item in list)
+                                {
+                                    if (item.Item2 != self && item.Item1.DistanceTo(pt) < tolerance)
+                                    {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return false;
             }
         }
 

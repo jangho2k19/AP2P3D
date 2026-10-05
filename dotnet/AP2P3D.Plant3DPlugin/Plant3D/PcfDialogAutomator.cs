@@ -43,7 +43,7 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
         private const uint WM_KEYUP = 0x0101;
         private const int VK_RETURN = 0x0D;
 
-        public static void StartAutoDismiss(string pcfFilePath, int timeoutMs = 15000)
+        public static void StartAutoDismiss(string pcfFilePath, int timeoutMs = 180000)
         {
             if (string.IsNullOrEmpty(pcfFilePath) || !File.Exists(pcfFilePath)) return;
 
