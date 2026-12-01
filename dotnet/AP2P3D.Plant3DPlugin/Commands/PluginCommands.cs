@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Windows.Forms;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
@@ -10,6 +11,7 @@ using AP2P3D.Plant3DPlugin.Extraction;
 using AP2P3D.Plant3DPlugin.Mapping;
 using AP2P3D.Plant3DPlugin.Models;
 using AP2P3D.Plant3DPlugin.Plant3D;
+using AP2P3D.Plant3DPlugin.Supports;
 
 [assembly: CommandClass(typeof(AP2P3D.Plant3DPlugin.Commands.PluginCommands))]
 
@@ -64,8 +66,11 @@ namespace AP2P3D.Plant3DPlugin.Commands
             ed.WriteMessage("\n=======================================================");
             ed.WriteMessage("\n AP2P3D — Bentley AutoPLANT to AutoCAD Plant 3D Plugin ");
             ed.WriteMessage("\n Direct DWG XDATA Extraction & Native Piping Engine    ");
-            ed.WriteMessage("\n Version 1.2.0 | High-Fidelity Piping Reconstruction   ");
-            ed.WriteMessage("\n Commands: AP2P3D_MIGRATE, AP2P3D_TOPIPE, AP2P3D_BATCH ");
+            ed.WriteMessage("\n Version 1.3.0 | Piping & Support Reconstruction       ");
+            ed.WriteMessage("\n Piping:   AP2P3D_MIGRATE, AP2P3D_PCFTOPIPE, AP2P3D_BATCH");
+            ed.WriteMessage("\n Combined: AP2P3D_IMPORTPCF (Piping + Supports in 1 step)");
+            ed.WriteMessage("\n Supports: IMPORTSUPPORTSFROMPCF, AP2P3D_IMPORTSUPPORTS,");
+            ed.WriteMessage("\n           PLACESUPPORTSFROMCSV, CLEANUPINVISIBLESUPPORTS");
             ed.WriteMessage("\n=======================================================\n");
         }
 
@@ -183,6 +188,43 @@ namespace AP2P3D.Plant3DPlugin.Commands
             ExecuteMigration(doc, dwgPath, specOverride: "MMCS150", extractFromActiveDb: false);
         }
 
+        [CommandMethod("AP2P3D_IMPORTPCF")]
+        [CommandMethod("AP2P3D_PCFTOPIPEANDSUPPORT")]
+        public void ImportPcfPipingAndSupportsCommand()
+        {
+            Document doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+            Editor ed = doc.Editor;
+
+            string[] selectedFiles;
+            using (var ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Select One or More ISOGEN PCF Files (Piping + Supports)";
+                ofd.Filter = "PCF Files (*.pcf)|*.pcf|All Files (*.*)|*.*";
+                ofd.Multiselect = true;
+
+                string lastPath = LastPcfPath;
+                if (!string.IsNullOrEmpty(lastPath))
+                {
+                    string? initialDir = Path.GetDirectoryName(lastPath);
+                    if (!string.IsNullOrEmpty(initialDir) && Directory.Exists(initialDir))
+                    {
+                        ofd.InitialDirectory = initialDir;
+                    }
+                }
+
+                if (ofd.ShowDialog() != DialogResult.OK || ofd.FileNames == null || ofd.FileNames.Length == 0)
+                {
+                    ed.WriteMessage("\n[AP2P3D] Operation cancelled by user.\n");
+                    return;
+                }
+
+                selectedFiles = ofd.FileNames;
+            }
+
+            SupportCommands.QueuePendingSupports(selectedFiles, mode: "Spec");
+            ExecutePcfToPipe(doc, selectedFiles, runPendingSupportsAfter: true);
+        }
+
         [CommandMethod("AP2P3D_TOPIPE")]
         [CommandMethod("AP2P3D_PCFTOPIPE")]
         public void ToPipeCommand()
@@ -190,48 +232,33 @@ namespace AP2P3D.Plant3DPlugin.Commands
             Document doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
             Editor ed = doc.Editor;
 
-            string pcfPath = LastPcfPath;
-
-            // If no PCF remembered or file deleted, prompt user
-            if (string.IsNullOrEmpty(pcfPath) || !File.Exists(pcfPath))
+            string[] selectedFiles;
+            using (var ofd = new OpenFileDialog())
             {
-                var pso = new PromptStringOptions("\nEnter path to PCF file [or press Enter to browse]: ");
-                pso.AllowSpaces = true;
-                PromptResult pr = ed.GetString(pso);
-                if (pr.Status != PromptStatus.OK)
+                ofd.Title = "Select One or More ISOGEN PCF Files for Plant 3D Reconstruction";
+                ofd.Filter = "PCF Files (*.pcf)|*.pcf|All Files (*.*)|*.*";
+                ofd.Multiselect = true;
+
+                string lastPath = LastPcfPath;
+                if (!string.IsNullOrEmpty(lastPath))
                 {
-                    ed.WriteMessage("\n[AP2P3D] Operation cancelled.\n");
+                    string? initialDir = Path.GetDirectoryName(lastPath);
+                    if (!string.IsNullOrEmpty(initialDir) && Directory.Exists(initialDir))
+                    {
+                        ofd.InitialDirectory = initialDir;
+                    }
+                }
+
+                if (ofd.ShowDialog() != DialogResult.OK || ofd.FileNames == null || ofd.FileNames.Length == 0)
+                {
+                    ed.WriteMessage("\n[AP2P3D] Operation cancelled by user.\n");
                     return;
                 }
 
-                if (!string.IsNullOrWhiteSpace(pr.StringResult))
-                {
-                    pcfPath = pr.StringResult.Trim().Trim('\"', '\'');
-                }
-                else
-                {
-                    using (var ofd = new OpenFileDialog())
-                    {
-                        ofd.Title = "Select ISOGEN PCF File for Plant 3D Reconstruction";
-                        ofd.Filter = "PCF Files (*.pcf)|*.pcf|All Files (*.*)|*.*";
-                        if (ofd.ShowDialog() != DialogResult.OK)
-                        {
-                            ed.WriteMessage("\n[AP2P3D] Operation cancelled by user.\n");
-                            return;
-                        }
-                        pcfPath = ofd.FileName;
-                    }
-                }
+                selectedFiles = ofd.FileNames;
             }
 
-            if (!File.Exists(pcfPath))
-            {
-                ed.WriteMessage($"\n[AP2P3D] Error: File not found: {pcfPath}\n");
-                return;
-            }
-
-            ed.WriteMessage($"\n[AP2P3D] Using remembered PCF: {pcfPath}");
-            ExecutePcfToPipe(doc, pcfPath);
+            ExecutePcfToPipe(doc, selectedFiles);
         }
 
         [CommandMethod("-AP2P3D_TOPIPE")]
@@ -241,29 +268,40 @@ namespace AP2P3D.Plant3DPlugin.Commands
             Document doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
             Editor ed = doc.Editor;
 
-            string pcfPath = LastPcfPath;
-
-            if (string.IsNullOrEmpty(pcfPath) || !File.Exists(pcfPath))
+            var pso = new PromptStringOptions("\nEnter full path(s) to PCF file(s) [separate multiple with ;]: ");
+            pso.AllowSpaces = true;
+            PromptResult pr = ed.GetString(pso);
+            if (pr.Status != PromptStatus.OK)
             {
-                var pso = new PromptStringOptions("\nEnter full path to PCF file: ");
-                pso.AllowSpaces = true;
-                PromptResult pr = ed.GetString(pso);
-                if (pr.Status != PromptStatus.OK || string.IsNullOrWhiteSpace(pr.StringResult))
+                ed.WriteMessage("\n[AP2P3D] Operation cancelled.\n");
+                return;
+            }
+
+            string input = pr.StringResult?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                string remembered = LastPcfPath;
+                if (string.IsNullOrEmpty(remembered) || !File.Exists(remembered))
                 {
                     ed.WriteMessage("\n[AP2P3D] Operation cancelled.\n");
                     return;
                 }
-                pcfPath = pr.StringResult.Trim().Trim('\"', '\'');
-            }
-
-            if (!File.Exists(pcfPath))
-            {
-                ed.WriteMessage($"\n[AP2P3D] Error: File not found: {pcfPath}\n");
+                ed.WriteMessage($"\n[AP2P3D] Using remembered PCF: {remembered}");
+                ExecutePcfToPipe(doc, remembered);
                 return;
             }
 
-            ed.WriteMessage($"\n[AP2P3D] Using remembered PCF: {pcfPath}");
-            ExecutePcfToPipe(doc, pcfPath);
+            var paths = new List<string>();
+            foreach (string part in input.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string trimmed = part.Trim().Trim('\"', '\'');
+                if (!string.IsNullOrEmpty(trimmed))
+                {
+                    paths.Add(trimmed);
+                }
+            }
+
+            ExecutePcfToPipe(doc, paths);
         }
 
         private void ExecuteMigration(Document doc, string dwgPath, string specOverride, bool extractFromActiveDb = false)
@@ -345,35 +383,75 @@ namespace AP2P3D.Plant3DPlugin.Commands
 
         public static void ExecutePcfToPipe(Document doc, string pcfFilePath)
         {
+            ExecutePcfToPipe(doc, new[] { pcfFilePath });
+        }
+
+        public static void ExecutePcfToPipe(Document doc, IEnumerable<string> pcfFilePaths, bool runPendingSupportsAfter = false)
+        {
             Editor ed = doc.Editor;
-            if (string.IsNullOrEmpty(pcfFilePath) || !File.Exists(pcfFilePath))
+            var validPaths = new List<string>();
+
+            if (pcfFilePaths != null)
             {
-                ed.WriteMessage($"\n[AP2P3D] Error: PCF file not found: {pcfFilePath}\n");
+                foreach (string rawPath in pcfFilePaths)
+                {
+                    if (string.IsNullOrWhiteSpace(rawPath) || !File.Exists(rawPath))
+                    {
+                        ed.WriteMessage($"\n[AP2P3D] Error: PCF file not found: {rawPath}\n");
+                        continue;
+                    }
+                    validPaths.Add(Path.GetFullPath(rawPath));
+                }
+            }
+
+            if (validPaths.Count == 0)
+            {
                 return;
             }
 
-            // Save as remembered PCF path for future runs across sessions
-            LastPcfPath = pcfFilePath;
-            string fullPath = Path.GetFullPath(pcfFilePath);
+            // Save last selected PCF path for future runs across sessions
+            LastPcfPath = validPaths[validPaths.Count - 1];
 
             // Copy to clipboard for instant user access
             try
             {
-                Clipboard.SetText(fullPath);
+                Clipboard.SetText(string.Join(Environment.NewLine, validPaths));
             }
             catch { }
 
-            ed.WriteMessage("\n[AP2P3D] Automatically invoking Plant 3D 'PLANTPCFTOPIPE' engine for live parametric piping...");
-            ed.WriteMessage($"\n[AP2P3D] Deliverable ready: {fullPath}\n");
+            string modeDesc = runPendingSupportsAfter ? " (Piping + Supports)" : "";
+            ed.WriteMessage($"\n[AP2P3D] Automatically invoking Plant 3D 'PLANTPCFTOPIPE' engine for {validPaths.Count} PCF file(s){modeDesc}...");
+            foreach (string fullPath in validPaths)
+            {
+                ed.WriteMessage($"\n[AP2P3D] Deliverable ready: {fullPath}");
+            }
+            ed.WriteMessage("\n");
 
             // Start background auto-dismiss watcher in case any modal popup appears
-            PcfDialogAutomator.StartAutoDismiss(fullPath, timeoutMs: 15000);
+            PcfDialogAutomator.StartAutoDismiss(validPaths, timeoutMs: Math.Max(15000, validPaths.Count * 15000));
 
             // In AutoCAD, passing string arguments with spaces via SendStringToExecute requires AutoLISP evaluation:
-            // (progn (command "_.-PLANTPCFTOPIPE" "F:\\PLANT 3D\\PO-1105-6-AA-IH.pcf") (command "_.ZOOM" "_E"))
-            // This feeds the full path to 'Enter filename for PCF to Pipe:' atomically without prompt or space splitting.
-            string escapedPath = fullPath.Replace("\\", "\\\\");
-            doc.SendStringToExecute($"(progn (command \"_.-PLANTPCFTOPIPE\" \"{escapedPath}\") (command \"_.ZOOM\" \"_E\"))\n", true, false, false);
+            // (progn (command "_.-PLANTPCFTOPIPE" "F:\\PLANT 3D\\line1.pcf") ...)
+            // This feeds each full path to 'Enter filename for PCF to Pipe:' atomically without prompt or space splitting.
+            var lisp = new StringBuilder("(progn ");
+            foreach (string fullPath in validPaths)
+            {
+                string escapedPath = fullPath.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                lisp.Append($"(command \"_.-PLANTPCFTOPIPE\" \"{escapedPath}\") ");
+            }
+
+            if (runPendingSupportsAfter)
+            {
+                // Finish piping first, then invoke AP2P3D_IMPORTPENDINGSUPPORTS as a top-level command
+                // so newly created Plant 3D pipes exist in the drawing when supports align and connect.
+                lisp.Append(")\nAP2P3D_IMPORTPENDINGSUPPORTS\n");
+            }
+            else
+            {
+                lisp.Append("(command \"_.ZOOM\" \"_E\"))\n");
+            }
+
+            doc.SendStringToExecute(lisp.ToString(), true, false, false);
         }
 
         [CommandMethod("AP2P3D_BATCH")]

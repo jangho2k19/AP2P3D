@@ -22,10 +22,20 @@
             LoadOnAutoCADStartup="False">
             <Commands GroupName="AP2P3D">
                 <Command Global="AP2P3D_MIGRATE" Local="AP2P3D_MIGRATE" />
+                <Command Global="AP2P3D_IMPORTPCF" Local="AP2P3D_IMPORTPCF" />
+                <Command Global="AP2P3D_PCFTOPIPEANDSUPPORT" Local="AP2P3D_PCFTOPIPEANDSUPPORT" />
                 <Command Global="AP2P3D_TOPIPE" Local="AP2P3D_TOPIPE" />
+                <Command Global="AP2P3D_PCFTOPIPE" Local="AP2P3D_PCFTOPIPE" />
                 <Command Global="AP2P3D_BATCH" Local="AP2P3D_BATCH" />
                 <Command Global="AP2P3D_CONFIG" Local="AP2P3D_CONFIG" />
                 <Command Global="AP2P3D_ABOUT" Local="AP2P3D_ABOUT" />
+                <Command Global="AP2P3D_IMPORTSUPPORTS" Local="AP2P3D_IMPORTSUPPORTS" />
+                <Command Global="IMPORTSUPPORTSFROMPCF" Local="IMPORTSUPPORTSFROMPCF" />
+                <Command Global="IMPORTPCF" Local="IMPORTPCF" />
+                <Command Global="AP2P3D_SUPPORTSFROMCSV" Local="AP2P3D_SUPPORTSFROMCSV" />
+                <Command Global="PLACESUPPORTSFROMCSV" Local="PLACESUPPORTSFROMCSV" />
+                <Command Global="INSPECTPROJECT" Local="INSPECTPROJECT" />
+                <Command Global="CLEANUPINVISIBLESUPPORTS" Local="CLEANUPINVISIBLESUPPORTS" />
             </Commands>
         </ComponentEntry>
     </Components>
@@ -40,10 +50,20 @@
             LoadOnAutoCADStartup="False">
             <Commands GroupName="AP2P3D">
                 <Command Global="AP2P3D_MIGRATE" Local="AP2P3D_MIGRATE" />
+                <Command Global="AP2P3D_IMPORTPCF" Local="AP2P3D_IMPORTPCF" />
+                <Command Global="AP2P3D_PCFTOPIPEANDSUPPORT" Local="AP2P3D_PCFTOPIPEANDSUPPORT" />
                 <Command Global="AP2P3D_TOPIPE" Local="AP2P3D_TOPIPE" />
+                <Command Global="AP2P3D_PCFTOPIPE" Local="AP2P3D_PCFTOPIPE" />
                 <Command Global="AP2P3D_BATCH" Local="AP2P3D_BATCH" />
                 <Command Global="AP2P3D_CONFIG" Local="AP2P3D_CONFIG" />
                 <Command Global="AP2P3D_ABOUT" Local="AP2P3D_ABOUT" />
+                <Command Global="AP2P3D_IMPORTSUPPORTS" Local="AP2P3D_IMPORTSUPPORTS" />
+                <Command Global="IMPORTSUPPORTSFROMPCF" Local="IMPORTSUPPORTSFROMPCF" />
+                <Command Global="IMPORTPCF" Local="IMPORTPCF" />
+                <Command Global="AP2P3D_SUPPORTSFROMCSV" Local="AP2P3D_SUPPORTSFROMCSV" />
+                <Command Global="PLACESUPPORTSFROMCSV" Local="PLACESUPPORTSFROMCSV" />
+                <Command Global="INSPECTPROJECT" Local="INSPECTPROJECT" />
+                <Command Global="CLEANUPINVISIBLESUPPORTS" Local="CLEANUPINVISIBLESUPPORTS" />
             </Commands>
         </ComponentEntry>
     </Components>

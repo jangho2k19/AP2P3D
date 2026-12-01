@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -42,20 +44,77 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
         private const uint WM_KEYDOWN = 0x0100;
         private const uint WM_KEYUP = 0x0101;
         private const int VK_RETURN = 0x0D;
+        private static readonly object _ctsLock = new object();
+        private static CancellationTokenSource? _activeCts;
+
+        public static void StopAutoDismiss()
+        {
+            lock (_ctsLock)
+            {
+                try
+                {
+                    _activeCts?.Cancel();
+                    _activeCts?.Dispose();
+                }
+                catch { }
+                _activeCts = null;
+            }
+        }
 
         public static void StartAutoDismiss(string pcfFilePath, int timeoutMs = 180000)
         {
-            if (string.IsNullOrEmpty(pcfFilePath) || !File.Exists(pcfFilePath)) return;
+            if (string.IsNullOrEmpty(pcfFilePath)) return;
+            StartAutoDismiss(new[] { pcfFilePath }, timeoutMs);
+        }
+
+        public static void StartAutoDismiss(IEnumerable<string> pcfFilePaths, int timeoutMs = 180000)
+        {
+            if (pcfFilePaths == null) return;
+
+            var files = new List<string>();
+            foreach (string path in pcfFilePaths)
+            {
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    files.Add(path);
+                }
+            }
+
+            if (files.Count == 0) return;
+
+            CancellationToken token;
+            lock (_ctsLock)
+            {
+                try
+                {
+                    _activeCts?.Cancel();
+                    _activeCts?.Dispose();
+                }
+                catch { }
+                _activeCts = new CancellationTokenSource();
+                token = _activeCts.Token;
+            }
 
             Task.Run(async () =>
             {
                 var stopwatch = Stopwatch.StartNew();
-                bool fileHandled = false;
-                bool pcfDialogHandled = false;
+                int fileIndex = 0;
+                int pcfDialogsHandled = 0;
+                IntPtr lastFileDialogHwnd = IntPtr.Zero;
+                IntPtr lastPcfDialogHwnd = IntPtr.Zero;
 
-                while (stopwatch.ElapsedMilliseconds < timeoutMs && !pcfDialogHandled)
+                while (!token.IsCancellationRequested && stopwatch.ElapsedMilliseconds < timeoutMs && pcfDialogsHandled < files.Count)
                 {
-                    await Task.Delay(120);
+                    try
+                    {
+                        await Task.Delay(120, token);
+                    }
+                    catch (TaskCanceledException)
+                    {
+                        break;
+                    }
+
+                    if (token.IsCancellationRequested) break;
 
                     EnumWindows((hwnd, lParam) =>
                     {
@@ -68,7 +127,7 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                         string className = sbClass.ToString().Trim();
 
                         // 1. Detect and auto-fill File Open / Select PCF Dialog (if Plant 3D opens one)
-                        if (!fileHandled && className == "#32770" &&
+                        if (fileIndex < files.Count && hwnd != lastFileDialogHwnd && className == "#32770" &&
                             (title.IndexOf("PCF", StringComparison.OrdinalIgnoreCase) >= 0 ||
                              title.IndexOf("Open", StringComparison.OrdinalIgnoreCase) >= 0 ||
                              title.IndexOf("Select", StringComparison.OrdinalIgnoreCase) >= 0))
@@ -100,7 +159,7 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
 
                             if (editHwnd != IntPtr.Zero)
                             {
-                                SendMessage(editHwnd, WM_SETTEXT, IntPtr.Zero, pcfFilePath);
+                                SendMessage(editHwnd, WM_SETTEXT, IntPtr.Zero, files[fileIndex]);
                                 Task.Delay(80).Wait();
 
                                 if (btnOpen != IntPtr.Zero)
@@ -112,12 +171,13 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                                     PostMessage(hwnd, WM_KEYDOWN, (IntPtr)VK_RETURN, IntPtr.Zero);
                                     PostMessage(hwnd, WM_KEYUP, (IntPtr)VK_RETURN, IntPtr.Zero);
                                 }
-                                fileHandled = true;
+                                lastFileDialogHwnd = hwnd;
+                                fileIndex++;
                             }
                         }
 
                         // 2. Detect "PCF to Pipe" main dialog window
-                        if (title.IndexOf("PCF to Pipe", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (hwnd != lastPcfDialogHwnd && title.IndexOf("PCF to Pipe", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             IntPtr btnCreate = IntPtr.Zero;
 
@@ -159,7 +219,8 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                                 }
                             }
 
-                            pcfDialogHandled = true;
+                            lastPcfDialogHwnd = hwnd;
+                            pcfDialogsHandled++;
                             return false;
                         }
 

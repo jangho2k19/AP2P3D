@@ -5,19 +5,79 @@
     <TargetFramework>net48</TargetFramework>
     <RootNamespace>AP2P3D.Plant3DPlugin</RootNamespace>
     <AssemblyName>AP2P3D.Plant3DPlugin</AssemblyName>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Authors>AP2P3D Migration Suite</Authors>
-    <Description>AutoCAD Plant 3D in-process plugin for direct Bentley AutoPLANT DWG extraction and native 3D piping reconstruction.</Description>
+    <Description>AutoCAD Plant 3D in-process plugin for direct Bentley AutoPLANT DWG extraction, native 3D piping reconstruction, and PCF pipe support placement.</Description>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
+    <AutoCADPath Condition="'$(AutoCADPath)' == ''">C:\Program Files\Autodesk\AutoCAD 2024</AutoCADPath>
   </PropertyGroup>
 
-  <!-- Standard AutoCAD API references via official Autodesk NuGet packages -->
+  <!-- AutoCAD & Plant 3D SDK references -->
   <ItemGroup>
-    <PackageReference Include="AutoCAD.NET" Version="23.0.0" ExcludeAssets="runtime" />
+    <Reference Include="accoremgd">
+      <HintPath>$(AutoCADPath)\accoremgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="acdbmgd">
+      <HintPath>$(AutoCADPath)\acdbmgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="acmgd">
+      <HintPath>$(AutoCADPath)\acmgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnIdProjectPartsMgd">
+      <HintPath>$(AutoCADPath)\PLNT3D\PnIdProjectPartsMgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnP3dObjects">
+      <HintPath>$(AutoCADPath)\PnP3dObjects.dbx</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnP3dObjectsMgd">
+      <HintPath>$(AutoCADPath)\PLNT3D\PnP3dObjectsMgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnP3dPartsRepository">
+      <HintPath>$(AutoCADPath)\PnP3dPartsRepository.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnP3dProjectPartsMgd">
+      <HintPath>$(AutoCADPath)\PLNT3D\PnP3dProjectPartsMgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnPCommonDbxMgd">
+      <HintPath>$(AutoCADPath)\PnPCommonDbxMgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnPDataLinks">
+      <HintPath>$(AutoCADPath)\PnPDataLinks.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnPDataObjects">
+      <HintPath>$(AutoCADPath)\PnPDataObjects.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnPProjectManagerMgd">
+      <HintPath>$(AutoCADPath)\PLNT3D\PnPProjectManagerMgd.DLL</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnP3dDataLinkManager">
+      <HintPath>$(AutoCADPath)\PnP3dDataLinkManager.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Data.SQLite">
+      <HintPath>$(AutoCADPath)\System.Data.SQLite.DLL</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PnP3dPipeUI">
+      <HintPath>$(AutoCADPath)\PLNT3D\PnP3dPipeUI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
   </ItemGroup>
 
 </Project>
