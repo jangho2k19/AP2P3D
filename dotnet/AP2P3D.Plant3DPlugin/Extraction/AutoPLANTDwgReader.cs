@@ -292,6 +292,8 @@ namespace AP2P3D.Plant3DPlugin.Extraction
                     Vector3d dir = Vector3d.ZAxis;
                     string nd = "";
                     string ec = "";
+                    string facing = "";
+                    string pressureClass = "";
                     double od = 0.0;
 
                     var tags = kvp.Value;
@@ -330,11 +332,63 @@ namespace AP2P3D.Plant3DPlugin.Extraction
                             else if (key == "EC" && i + 1 < tags.Count)
                             {
                                 string rawEc = tags[i + 1].Value?.ToString()?.Trim() ?? "";
-                                ec = rawEc.Split(';')[0].Trim();
+                                string[] ecParts = rawEc.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                                if (ecParts.Length > 0)
+                                {
+                                    ec = ecParts[0].Trim();
+                                }
+                                // Preserve additional facing or rating tokens encoded in EC (e.g. "FL;RF" or "FLG;150;RF")
+                                for (int k = 0; k < ecParts.Length; k++)
+                                {
+                                    string tok = ecParts[k].Trim();
+                                    if (string.IsNullOrEmpty(facing))
+                                    {
+                                        string parsedFace = ExtractFacingFromText(tok);
+                                        if (!string.IsNullOrEmpty(parsedFace)) facing = parsedFace;
+                                    }
+                                    if (k > 0 && string.IsNullOrEmpty(pressureClass))
+                                    {
+                                        string parsedClass = ExtractPressureClassFromText(tok);
+                                        if (!string.IsNullOrEmpty(parsedClass)) pressureClass = parsedClass;
+                                    }
+                                }
+                            }
+                            else if ((key == "FACING" || key == "FACE" || key == "FLG_FACE" || key == "END_FACING") && i + 1 < tags.Count)
+                            {
+                                facing = tags[i + 1].Value?.ToString()?.Trim() ?? "";
+                            }
+                            else if ((key == "RATING" || key == "PRESSURE_CLASS" || key == "PRESS_CLASS" ||
+                                      key == "PRESS_RATING" || key == "PRESSURE_RATING" || key == "CLASS_RATING" || key == "CL") && i + 1 < tags.Count)
+                            {
+                                pressureClass = tags[i + 1].Value?.ToString()?.Trim() ?? "";
                             }
                             else if (key == "OD" && i + 1 < tags.Count)
                             {
                                 double.TryParse(tags[i + 1].Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out od);
+                            }
+                        }
+                    }
+
+                    // Extract matching port JointId from AT_JNT_PORT* if present
+                    string portJointId = "";
+                    string jntApp = $"AT_JNT_{portName}";
+                    if (appData.TryGetValue(jntApp, out var jntTags))
+                    {
+                        for (int i = 0; i < jntTags.Count; i++)
+                        {
+                            if (jntTags[i].TypeCode == (short)DxfCode.ExtendedDataAsciiString &&
+                                jntTags[i].Value?.ToString()?.Trim().ToUpperInvariant() == "CCID" &&
+                                i + 1 < jntTags.Count)
+                            {
+                                string jid = jntTags[i + 1].Value?.ToString()?.Trim() ?? "";
+                                if (!string.IsNullOrEmpty(jid) && !jid.EndsWith("_0", StringComparison.Ordinal))
+                                {
+                                    portJointId = jid;
+                                    if (!comp.JointIds.Contains(jid))
+                                    {
+                                        comp.JointIds.Add(jid);
+                                    }
+                                }
                             }
                         }
                     }
@@ -348,7 +402,10 @@ namespace AP2P3D.Plant3DPlugin.Extraction
                             Direction = dir,
                             NominalSize = nd,
                             EndType = !string.IsNullOrEmpty(ec) ? ec : "BW",
-                            OutsideDiameter = od
+                            Facing = facing,
+                            PressureClass = pressureClass,
+                            OutsideDiameter = od,
+                            JointId = portJointId
                         });
                     }
                 }
@@ -451,8 +508,73 @@ namespace AP2P3D.Plant3DPlugin.Extraction
             if (xdataProps.TryGetValue("SCHEDULE", out var sch) && sch != null) comp.Schedule = sch.ToString()!.Trim();
             if (xdataProps.TryGetValue("MATERIAL", out var mat) && mat != null) comp.Material = mat.ToString()!.Trim();
 
+            // Rating / Pressure Class & Facing extraction
+            if (xdataProps.TryGetValue("RATING", out var rat) && rat != null) comp.Rating = rat.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("PRESS_RATING", out var prat) && prat != null) comp.Rating = prat.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("PRESSURE_RATING", out var prrat) && prrat != null) comp.Rating = prrat.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("CLASS_RATING", out var crat) && crat != null) comp.Rating = crat.ToString()!.Trim();
+
+            if (xdataProps.TryGetValue("PRESSURE_CLASS", out var pc) && pc != null) comp.PressureClass = pc.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("PRESS_CLASS", out var pc2) && pc2 != null) comp.PressureClass = pc2.ToString()!.Trim();
+            else if (!string.IsNullOrEmpty(comp.Rating)) comp.PressureClass = comp.Rating;
+
+            if (string.IsNullOrEmpty(comp.PressureClass) && !string.IsNullOrEmpty(comp.Description))
+            {
+                comp.PressureClass = ExtractPressureClassFromText(comp.Description);
+            }
+            if (string.IsNullOrEmpty(comp.Rating) && !string.IsNullOrEmpty(comp.PressureClass))
+            {
+                comp.Rating = comp.PressureClass;
+            }
+
+            if (xdataProps.TryGetValue("FACING", out var fac) && fac != null) comp.Facing = fac.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("FACE", out var fac2) && fac2 != null) comp.Facing = fac2.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("FLANGE_FACING", out var fac3) && fac3 != null) comp.Facing = fac3.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("END_FACING", out var fac4) && fac4 != null) comp.Facing = fac4.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("FLG_FACE", out var fac5) && fac5 != null) comp.Facing = fac5.ToString()!.Trim();
+
+            if (string.IsNullOrEmpty(comp.Facing) && !string.IsNullOrEmpty(comp.Description))
+            {
+                comp.Facing = ExtractFacingFromText(comp.Description);
+            }
+
+            if (xdataProps.TryGetValue("END_COND", out var ecComp) && ecComp != null) comp.EndType = ecComp.ToString()!.Trim();
+            else if (xdataProps.TryGetValue("END_TYPE", out var etComp) && etComp != null) comp.EndType = etComp.ToString()!.Trim();
+
             // 7. Classify Component Type
             comp.Type = ClassifyComponent(comp);
+
+            // Backfill missing port NominalSize / Facing / PressureClass from component metadata
+            foreach (var port in comp.Ports)
+            {
+                if (string.IsNullOrEmpty(port.NominalSize) && !string.IsNullOrEmpty(comp.NominalSize))
+                {
+                    port.NominalSize = comp.NominalSize;
+                }
+                if (string.IsNullOrEmpty(port.Facing))
+                {
+                    string faceFromEnd = ExtractFacingFromText(port.EndType);
+                    if (!string.IsNullOrEmpty(faceFromEnd))
+                    {
+                        port.Facing = faceFromEnd;
+                    }
+                    else if (!string.IsNullOrEmpty(comp.Facing))
+                    {
+                        port.Facing = comp.Facing;
+                    }
+                }
+                if (string.IsNullOrEmpty(port.PressureClass))
+                {
+                    if (!string.IsNullOrEmpty(comp.PressureClass))
+                    {
+                        port.PressureClass = comp.PressureClass;
+                    }
+                    else if (!string.IsNullOrEmpty(comp.Rating))
+                    {
+                        port.PressureClass = comp.Rating;
+                    }
+                }
+            }
 
             // For support, pipeline position is PIPEPT
             if (comp.Type == ComponentType.Support && comp.PipePoint.HasValue)
@@ -461,6 +583,46 @@ namespace AP2P3D.Plant3DPlugin.Extraction
             }
 
             return comp;
+        }
+
+        private static string ExtractFacingFromText(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            string upper = text.ToUpperInvariant();
+
+            if (Regex.IsMatch(upper, @"\b(RTJ|RING[\s\-]*TYPE[\s\-]*JOINT|RING[\s\-]*JOINT)\b")) return "RTJ";
+            if (Regex.IsMatch(upper, @"\b(RF|R\.F\.|RAISED[\s\-]*FACE)\b")) return "RF";
+            if (Regex.IsMatch(upper, @"\b(FF|F\.F\.|FLAT[\s\-]*FACE)\b")) return "FF";
+            if (Regex.IsMatch(upper, @"\b(LMF|SMF|LTG|STG|T&G|M&F)\b"))
+            {
+                return Regex.Match(upper, @"\b(LMF|SMF|LTG|STG|T&G|M&F)\b").Value;
+            }
+            return string.Empty;
+        }
+
+        private static string ExtractPressureClassFromText(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            string upper = text.ToUpperInvariant();
+
+            // Match ASME/ANSI ratings: 150LB, 300#, CL600, CLASS 900, 1500 LBS, etc.
+            var asmeMatch = Regex.Match(upper, @"(?:\b(?:CL|CLASS)[\s\-]*(\d{2,4})\b|\b(\d{2,4})\s*(?:LB|LBS|#)\b)");
+            if (asmeMatch.Success)
+            {
+                string num = !string.IsNullOrEmpty(asmeMatch.Groups[1].Value)
+                    ? asmeMatch.Groups[1].Value
+                    : asmeMatch.Groups[2].Value;
+                return num;
+            }
+
+            // Match DIN/EN PN ratings: PN10, PN16, PN25, PN40, PN63, PN100
+            var pnMatch = Regex.Match(upper, @"\bPN[\s\-]*(\d{1,3})\b");
+            if (pnMatch.Success)
+            {
+                return "PN" + pnMatch.Groups[1].Value;
+            }
+
+            return string.Empty;
         }
 
         private static bool TryExtractPoint3d(TypedValue tv, out Point3d pt)

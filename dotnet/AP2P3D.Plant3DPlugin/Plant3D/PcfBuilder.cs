@@ -94,15 +94,51 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                         }
                     }
 
+                    // Validate flanged connections (same Size, same Facing, same Pressure Class)
+                    var flangeValidation = FlangedConnectionValidator.ValidateAutoPlantComponents(comps, 5.0);
+                    var blockedFlangePortKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var blockedGasketHandles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var blockedBoltHandles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var issue in flangeValidation.Issues)
+                    {
+                        blockedFlangePortKeys.Add($"{issue.PortA.ComponentId}:{issue.PortA.PortName}");
+                        blockedFlangePortKeys.Add($"{issue.PortB.ComponentId}:{issue.PortB.PortName}");
+
+                        // Prevent invalid gasket/bolt bridge emission across incompatible flanged ports
+                        foreach (var c in comps)
+                        {
+                            if (c.Type == ComponentType.Gasket && c.Ports.Count >= 2)
+                            {
+                                bool hitsA = c.Ports[0].Location.DistanceTo(issue.PortA.Location) <= 5.0 ||
+                                             c.Ports[1].Location.DistanceTo(issue.PortA.Location) <= 5.0;
+                                bool hitsB = c.Ports[0].Location.DistanceTo(issue.PortB.Location) <= 5.0 ||
+                                             c.Ports[1].Location.DistanceTo(issue.PortB.Location) <= 5.0;
+                                if (hitsA && hitsB)
+                                {
+                                    blockedGasketHandles.Add(c.Handle);
+                                }
+                            }
+                            else if (c.Type == ComponentType.BoltSet)
+                            {
+                                Point3d bpt = c.Ports.Count > 0 ? c.Ports[0].Location : c.InsertPoint;
+                                if (bpt.DistanceTo(issue.Location) <= 10.0)
+                                {
+                                    blockedBoltHandles.Add(c.Handle);
+                                }
+                            }
+                        }
+                    }
+
                     // Build spatial endpoint index to identify true terminal open ends in O(1) time
                     var allEndpoints = new SpatialEndpointIndex();
                     foreach (var c in comps)
                     {
                         if (c.Type == ComponentType.Pipe || c.Type == ComponentType.Valve || c.Type == ComponentType.Tee || c.Type == ComponentType.Elbow || c.Type == ComponentType.Flange || c.Type == ComponentType.Reducer)
                         {
-                            if (c.Ports.Count >= 1) allEndpoints.Add(c.Ports[0].Location, c);
-                            if (c.Ports.Count >= 2) allEndpoints.Add(c.Ports[1].Location, c);
-                            if (c.Ports.Count >= 3) allEndpoints.Add(c.Ports[2].Location, c);
+                            if (c.Ports.Count >= 1) allEndpoints.Add(c.Ports[0].Location, c, c.Ports[0]);
+                            if (c.Ports.Count >= 2) allEndpoints.Add(c.Ports[1].Location, c, c.Ports[1]);
+                            if (c.Ports.Count >= 3) allEndpoints.Add(c.Ports[2].Location, c, c.Ports[2]);
                         }
                     }
 
@@ -115,7 +151,15 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
 
                     foreach (var comp in comps)
                     {
-                        WriteComponent(sw, comp, spec, allEndpoints);
+                        if (comp.Type == ComponentType.Gasket && blockedGasketHandles.Contains(comp.Handle))
+                        {
+                            continue;
+                        }
+                        if (comp.Type == ComponentType.BoltSet && blockedBoltHandles.Contains(comp.Handle))
+                        {
+                            continue;
+                        }
+                        WriteComponent(sw, comp, spec, allEndpoints, blockedFlangePortKeys);
                     }
 
                     // Write MATERIALS section for 100% Plant 3D and AutoPLANT PCF spec conformance
@@ -155,22 +199,25 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
             StreamWriter sw,
             AutoPLANTComponent comp,
             string activeSpec,
-            SpatialEndpointIndex allEndpoints)
+            SpatialEndpointIndex allEndpoints,
+            HashSet<string> blockedFlangePortKeys)
         {
             var p1 = comp.InsertPoint;
             var p2 = comp.InsertPoint;
             string end1 = "BW";
             string end2 = "BW";
+            PortData? port1 = comp.Ports.Count >= 1 ? comp.Ports[0] : null;
+            PortData? port2 = comp.Ports.Count >= 2 ? comp.Ports[1] : null;
 
-            if (comp.Ports.Count >= 1)
+            if (port1 != null)
             {
-                p1 = comp.Ports[0].Location;
-                if (!string.IsNullOrEmpty(comp.Ports[0].EndType)) end1 = comp.Ports[0].EndType;
+                p1 = port1.Location;
+                if (!string.IsNullOrEmpty(port1.EndType)) end1 = port1.EndType;
             }
-            if (comp.Ports.Count >= 2)
+            if (port2 != null)
             {
-                p2 = comp.Ports[1].Location;
-                if (!string.IsNullOrEmpty(comp.Ports[1].EndType)) end2 = comp.Ports[1].EndType;
+                p2 = port2.Location;
+                if (!string.IsNullOrEmpty(port2.EndType)) end2 = port2.EndType;
             }
             else if (comp.PipePoint.HasValue)
             {
@@ -194,8 +241,8 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                     sw.WriteLine($"    UNIQUE-COMPONENT-IDENTIFIER {uid}");
                     sw.WriteLine($"    PIPING-SPEC {spec}");
                     sw.WriteLine();
-                    CheckAndWriteOpenEnd(sw, comp, p1, allEndpoints);
-                    CheckAndWriteOpenEnd(sw, comp, p2, allEndpoints);
+                    CheckAndWriteOpenEnd(sw, comp, port1, p1, allEndpoints, blockedFlangePortKeys);
+                    CheckAndWriteOpenEnd(sw, comp, port2, p2, allEndpoints, blockedFlangePortKeys);
                     break;
 
                 case ComponentType.Weld:
@@ -229,8 +276,8 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                     sw.WriteLine($"    PIPING-SPEC {spec}");
                     sw.WriteLine("    ANGLE 9000");
                     sw.WriteLine();
-                    CheckAndWriteOpenEnd(sw, comp, p1, allEndpoints);
-                    CheckAndWriteOpenEnd(sw, comp, p2, allEndpoints);
+                    CheckAndWriteOpenEnd(sw, comp, port1, p1, allEndpoints, blockedFlangePortKeys);
+                    CheckAndWriteOpenEnd(sw, comp, port2, p2, allEndpoints, blockedFlangePortKeys);
                     break;
 
                 case ComponentType.Valve:
@@ -263,8 +310,8 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                         sw.WriteLine($"    DIRECTION {comp.SpindleSkewDirection}");
                     }
                     sw.WriteLine();
-                    CheckAndWriteOpenEnd(sw, comp, p1, allEndpoints);
-                    CheckAndWriteOpenEnd(sw, comp, p2, allEndpoints);
+                    CheckAndWriteOpenEnd(sw, comp, port1, p1, allEndpoints, blockedFlangePortKeys);
+                    CheckAndWriteOpenEnd(sw, comp, port2, p2, allEndpoints, blockedFlangePortKeys);
                     break;
 
                 case ComponentType.Support:
@@ -297,15 +344,23 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                     sw.WriteLine($"    PIPING-SPEC {spec}");
                     sw.WriteLine("    ANGLE 9000");
                     sw.WriteLine();
-                    CheckAndWriteOpenEnd(sw, comp, p1, allEndpoints);
-                    CheckAndWriteOpenEnd(sw, comp, p2, allEndpoints);
-                    CheckAndWriteOpenEnd(sw, comp, p3, allEndpoints);
+                    PortData? port3 = comp.Ports.Count >= 3 ? comp.Ports[2] : null;
+                    CheckAndWriteOpenEnd(sw, comp, port1, p1, allEndpoints, blockedFlangePortKeys);
+                    CheckAndWriteOpenEnd(sw, comp, port2, p2, allEndpoints, blockedFlangePortKeys);
+                    CheckAndWriteOpenEnd(sw, comp, port3, p3, allEndpoints, blockedFlangePortKeys);
                     break;
 
                 case ComponentType.Flange:
+                    string flgEnd1 = end1;
+                    string flgEnd2 = end2;
+                    if (!FlangedConnectionValidator.IsFlangedEndType(flgEnd1) &&
+                        !FlangedConnectionValidator.IsFlangedEndType(flgEnd2))
+                    {
+                        flgEnd2 = "FL";
+                    }
                     sw.WriteLine("FLANGE");
-                    sw.WriteLine($"    END-POINT  {Fmt(p1.X)}          {Fmt(p1.Y)}          {Fmt(p1.Z)}  {size}  {end1}");
-                    sw.WriteLine($"    END-POINT  {Fmt(p2.X)}          {Fmt(p2.Y)}          {Fmt(p2.Z)}  {size}  FL");
+                    sw.WriteLine($"    END-POINT  {Fmt(p1.X)}          {Fmt(p1.Y)}          {Fmt(p1.Z)}  {size}  {flgEnd1}");
+                    sw.WriteLine($"    END-POINT  {Fmt(p2.X)}          {Fmt(p2.Y)}          {Fmt(p2.Z)}  {size}  {flgEnd2}");
                     sw.WriteLine($"    SKEY {(!string.IsNullOrEmpty(comp.Skey) ? comp.Skey : "FLWN")}");
                     sw.WriteLine("    FABRICATION-ITEM");
                     sw.WriteLine($"    ITEM-CODE {itemCode}");
@@ -313,8 +368,8 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                     sw.WriteLine($"    UNIQUE-COMPONENT-IDENTIFIER {uid}");
                     sw.WriteLine($"    PIPING-SPEC {spec}");
                     sw.WriteLine();
-                    CheckAndWriteOpenEnd(sw, comp, p1, allEndpoints);
-                    CheckAndWriteOpenEnd(sw, comp, p2, allEndpoints);
+                    CheckAndWriteOpenEnd(sw, comp, port1, p1, allEndpoints, blockedFlangePortKeys);
+                    CheckAndWriteOpenEnd(sw, comp, port2, p2, allEndpoints, blockedFlangePortKeys);
                     break;
 
                 case ComponentType.Gasket:
@@ -376,8 +431,8 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                     sw.WriteLine($"    UNIQUE-COMPONENT-IDENTIFIER {uid}");
                     sw.WriteLine($"    PIPING-SPEC {spec}");
                     sw.WriteLine();
-                    CheckAndWriteOpenEnd(sw, comp, p1, allEndpoints);
-                    CheckAndWriteOpenEnd(sw, comp, p2, allEndpoints);
+                    CheckAndWriteOpenEnd(sw, comp, port1, p1, allEndpoints, blockedFlangePortKeys);
+                    CheckAndWriteOpenEnd(sw, comp, port2, p2, allEndpoints, blockedFlangePortKeys);
                     break;
 
                 default:
@@ -392,10 +447,19 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
             }
         }
 
-        private static void CheckAndWriteOpenEnd(StreamWriter sw, AutoPLANTComponent self, Point3d pt, SpatialEndpointIndex allEndpoints)
+        private static void CheckAndWriteOpenEnd(
+            StreamWriter sw,
+            AutoPLANTComponent self,
+            PortData? selfPort,
+            Point3d pt,
+            SpatialEndpointIndex allEndpoints,
+            HashSet<string> blockedFlangePortKeys)
         {
-            // If this point is not connected to any other piping component within 5mm, emit END-POSITION-OPEN
-            if (!allEndpoints.HasConnection(pt, self, 5.0))
+            string portKey = $"{self.Handle}:{(string.IsNullOrWhiteSpace(selfPort?.Name) ? "PORT" : selfPort!.Name)}";
+            bool isBlockedFlangePort = selfPort != null && blockedFlangePortKeys.Contains(portKey);
+
+            // If blocked by flanged connection rules or not validly connected within 5mm, emit END-POSITION-OPEN
+            if (isBlockedFlangePort || !allEndpoints.HasConnection(pt, self, selfPort, 5.0))
             {
                 sw.WriteLine("END-POSITION-OPEN");
                 sw.WriteLine($"    CO-ORDS  {Fmt(pt.X)}          {Fmt(pt.Y)}          {Fmt(pt.Z)}");
@@ -406,12 +470,12 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
         private class SpatialEndpointIndex
         {
             private readonly double _cellSize;
-            private readonly Dictionary<string, List<Tuple<Point3d, AutoPLANTComponent>>> _cells;
+            private readonly Dictionary<string, List<Tuple<Point3d, AutoPLANTComponent, PortData?>>> _cells;
 
             public SpatialEndpointIndex(double cellSize = 10.0)
             {
                 _cellSize = cellSize;
-                _cells = new Dictionary<string, List<Tuple<Point3d, AutoPLANTComponent>>>(StringComparer.Ordinal);
+                _cells = new Dictionary<string, List<Tuple<Point3d, AutoPLANTComponent, PortData?>>>(StringComparer.Ordinal);
             }
 
             private string GetCellKey(double x, double y, double z)
@@ -422,18 +486,18 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                 return $"{cx}:{cy}:{cz}";
             }
 
-            public void Add(Point3d pt, AutoPLANTComponent comp)
+            public void Add(Point3d pt, AutoPLANTComponent comp, PortData? port = null)
             {
                 string key = GetCellKey(pt.X, pt.Y, pt.Z);
                 if (!_cells.TryGetValue(key, out var list))
                 {
-                    list = new List<Tuple<Point3d, AutoPLANTComponent>>();
+                    list = new List<Tuple<Point3d, AutoPLANTComponent, PortData?>>();
                     _cells[key] = list;
                 }
-                list.Add(Tuple.Create(pt, comp));
+                list.Add(Tuple.Create(pt, comp, port));
             }
 
-            public bool HasConnection(Point3d pt, AutoPLANTComponent self, double tolerance = 5.0)
+            public bool HasConnection(Point3d pt, AutoPLANTComponent self, PortData? selfPort, double tolerance = 5.0)
             {
                 long cx = (long)Math.Floor(pt.X / _cellSize);
                 long cy = (long)Math.Floor(pt.Y / _cellSize);
@@ -452,7 +516,10 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                                 {
                                     if (item.Item2 != self && item.Item1.DistanceTo(pt) < tolerance)
                                     {
-                                        return true;
+                                        if (FlangedConnectionValidator.CanConnect(self, selfPort, item.Item2, item.Item3, out _))
+                                        {
+                                            return true;
+                                        }
                                     }
                                 }
                             }

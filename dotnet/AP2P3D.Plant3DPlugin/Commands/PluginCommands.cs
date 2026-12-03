@@ -68,6 +68,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
             ed.WriteMessage("\n Direct DWG XDATA Extraction & Native Piping Engine    ");
             ed.WriteMessage("\n Version 1.3.0 | Piping & Support Reconstruction       ");
             ed.WriteMessage("\n Piping:   AP2P3D_MIGRATE, AP2P3D_PCFTOPIPE, AP2P3D_BATCH");
+            ed.WriteMessage("\n Flanges:  AP2P3D_CHECKFLANGES, AP2P3D_FIXFLANGES, AP2P3D_CONNECTFLANGES");
             ed.WriteMessage("\n Combined: AP2P3D_IMPORTPCF (Piping + Supports in 1 step)");
             ed.WriteMessage("\n Supports: IMPORTSUPPORTSFROMPCF, AP2P3D_IMPORTSUPPORTS,");
             ed.WriteMessage("\n           PLACESUPPORTSFROMCSV, CLEANUPINVISIBLESUPPORTS");
@@ -357,6 +358,10 @@ namespace AP2P3D.Plant3DPlugin.Commands
                 {
                     ed.WriteMessage($"\n • Other Fittings to Generate:  {report.FittingsCreated}");
                 }
+                if (report.FlangedJointsChecked > 0)
+                {
+                    ed.WriteMessage($"\n • Flanged Joints Checked:      {report.FlangedJointsChecked} (Valid: {report.FlangedJointsValid}, Blocked/Invalid: {report.FlangedConnectionIssues.Count})");
+                }
                 ed.WriteMessage($"\n • ISOGEN PCF Deliverable:      {report.PcfFilePath}");
 
                 if (report.Errors.Count > 0)
@@ -443,12 +448,14 @@ namespace AP2P3D.Plant3DPlugin.Commands
             if (runPendingSupportsAfter)
             {
                 // Finish piping first, then invoke AP2P3D_IMPORTPENDINGSUPPORTS as a top-level command
-                // so newly created Plant 3D pipes exist in the drawing when supports align and connect.
+                // so newly created Plant 3D pipes exist in the drawing when flanged fasteners are verified
+                // and supports align and connect.
                 lisp.Append(")\nAP2P3D_IMPORTPENDINGSUPPORTS\n");
             }
             else
             {
-                lisp.Append("(command \"_.ZOOM\" \"_E\"))\n");
+                // Finish piping, auto-fix any mismatched flanged BoltSet/Gasket sub-parts from spec, then zoom extents
+                lisp.Append("(command \"_.ZOOM\" \"_E\"))\nAP2P3D_FIXFLANGES_AUTO\n");
             }
 
             doc.SendStringToExecute(lisp.ToString(), true, false, false);
@@ -479,6 +486,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
 
             int totalPipes = 0;
             int totalFittings = 0;
+            int totalFlangeIssues = 0;
 
             foreach (var file in dwgFiles)
             {
@@ -489,6 +497,15 @@ namespace AP2P3D.Plant3DPlugin.Commands
                     var rep = reconstructor.Reconstruct(comps, "", folderPath);
                     totalPipes += rep.PipesCreated;
                     totalFittings += rep.FittingsCreated;
+                    if (rep.FlangedConnectionIssues.Count > 0)
+                    {
+                        totalFlangeIssues += rep.FlangedConnectionIssues.Count;
+                        ed.WriteMessage($"\n[AP2P3D]   Flanged connection rule violations: {rep.FlangedConnectionIssues.Count}");
+                        foreach (var issue in rep.FlangedConnectionIssues)
+                        {
+                            ed.WriteMessage($"\n[AP2P3D]     - {issue.FormatMessage()}");
+                        }
+                    }
                 }
                 catch (System.Exception ex)
                 {
@@ -496,7 +513,7 @@ namespace AP2P3D.Plant3DPlugin.Commands
                 }
             }
 
-            ed.WriteMessage($"\n[AP2P3D] Batch migration completed. Total Pipes: {totalPipes}, Fittings: {totalFittings}.\n");
+            ed.WriteMessage($"\n[AP2P3D] Batch migration completed. Total Pipes: {totalPipes}, Fittings: {totalFittings}, Flanged Rule Issues: {totalFlangeIssues}.\n");
             doc.SendStringToExecute("_.ZOOM _E ", true, false, false);
         }
     }

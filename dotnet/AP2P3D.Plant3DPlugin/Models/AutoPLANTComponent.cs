@@ -33,7 +33,9 @@ namespace AP2P3D.Plant3DPlugin.Models
         public Vector3d Direction { get; set; } = Vector3d.ZAxis;
         public string NominalSize { get; set; } = string.Empty;
         public double OutsideDiameter { get; set; } = 0.0;
-        public string EndType { get; set; } = string.Empty; // BW, SW, THD, FLG
+        public string EndType { get; set; } = string.Empty; // BW, SW, THD, FLG, FL
+        public string Facing { get; set; } = string.Empty; // RF, FF, RTJ, etc.
+        public string PressureClass { get; set; } = string.Empty; // 150, 300, 600, PN16, etc.
         public string JointId { get; set; } = string.Empty;
     }
 
@@ -58,6 +60,8 @@ namespace AP2P3D.Plant3DPlugin.Models
         public string Material { get; set; } = string.Empty;
         public string Schedule { get; set; } = string.Empty;
         public string Rating { get; set; } = string.Empty;
+        public string PressureClass { get; set; } = string.Empty;
+        public string Facing { get; set; } = string.Empty;
         public string EndType { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
         public string Weight { get; set; } = string.Empty;

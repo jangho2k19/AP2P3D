@@ -38,7 +38,7 @@ namespace AP2P3D.Plant3DPlugin.Supports
         [CommandMethod("AP2P3D_IMPORTPENDINGSUPPORTS")]
         public void ImportPendingSupports()
         {
-            // Stop any PCF-to-Pipe dialog watcher before running support spec lookup/placement
+            // Stop any PCF-to-Pipe dialog watcher before running post-import flange fix & support placement
             PcfDialogAutomator.StopAutoDismiss();
 
             Document doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
@@ -52,6 +52,17 @@ namespace AP2P3D.Plant3DPlugin.Supports
                 pcfPaths = new List<string>(_pendingPcfPaths);
                 mode = _pendingMode;
                 _pendingPcfPaths.Clear();
+            }
+
+            // Verify and auto-fix any flanged Connector BoltSet/Gasket sub-parts mismatched by PLANTPCFTOPIPE
+            // using mating flange rules (Size, Facing, PressureClass) + PCF BOLT hints (Size, Description, Dia, Length, Qty)
+            try
+            {
+                FlangedConnectionChecker.FixMismatchedFlangedConnectors(doc, targetIds: null, pcfPaths: pcfPaths, silentIfClean: false);
+            }
+            catch (System.Exception ex)
+            {
+                ed.WriteMessage($"\n[AP2P3D] Post-PCF flange fastener check warning: {ex.Message}");
             }
 
             if (pcfPaths.Count == 0)

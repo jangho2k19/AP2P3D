@@ -14,6 +14,9 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
         public int WeldsCreated { get; set; }
         public int SupportsCreated { get; set; }
         public int FittingsCreated { get; set; }
+        public int FlangedJointsChecked { get; set; }
+        public int FlangedJointsValid { get; set; }
+        public List<FlangedConnectionIssue> FlangedConnectionIssues { get; set; } = new List<FlangedConnectionIssue>();
         public string PcfFilePath { get; set; } = string.Empty;
         public string PipelineReference { get; set; } = string.Empty;
         public string PipingSpec { get; set; } = string.Empty;
@@ -98,7 +101,17 @@ namespace AP2P3D.Plant3DPlugin.Plant3D
                 report.PipelineReference = "UNASSIGNED";
             }
 
-            // 2. Generate standard ISOGEN PCF deliverable
+            // 2. Validate flanged connections (same Size, same Facing, same Pressure Class)
+            var flangeValidation = FlangedConnectionValidator.ValidateAutoPlantComponents(components, 5.0);
+            report.FlangedJointsChecked = flangeValidation.JointsChecked;
+            report.FlangedJointsValid = flangeValidation.ValidJoints;
+            report.FlangedConnectionIssues.AddRange(flangeValidation.Issues);
+            foreach (var issue in flangeValidation.Issues)
+            {
+                report.Errors.Add(issue.FormatMessage());
+            }
+
+            // 3. Generate standard ISOGEN PCF deliverable
             try
             {
                 var pcfBuilder = new PcfBuilder();
